@@ -10,12 +10,25 @@
 
 Linux，Python 3.9+（含 curses），iproute2 的 ip 和 ss，已挂载 sysfs。无需第三方 Python 运行依赖。一般无需 root，统计范围取决于当前网络命名空间和系统权限。
 
-    mkdir -p ~/.local/bin
-    install -m 755 usernload.py ~/.local/bin/usernload
-    export PATH="$HOME/.local/bin:$PATH"
-    usernload
+### 使用 curl 一键安装
 
-也可以在虚拟环境中运行 pip install . 安装命令。运行测试用 python3 -m unittest -v。
+确认信任仓库后，以普通用户身份执行以下命令。它会运行安装脚本并从默认分支下载程序。
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/fluxmx/usernload/HEAD/install.sh | bash
+```
+
+如需先检查代码，请克隆仓库，查看 `install.sh` 和 `usernload.py`，然后在项目目录执行 `bash install.sh`。本地安装会直接使用同目录的 Python 文件，无需联网。
+
+默认路径为 `~/.local/bin/usernload`。如果找不到命令，请在 Shell 配置文件中加入 `export PATH="$HOME/.local/bin:$PATH"`，重新打开终端后运行 `usernload`。如需自定义安装目录，请在管道右侧的 bash 命令前设置 `USERNLOAD_BIN_DIR`。
+
+重复执行安装命令即可升级。安装脚本会先检查新版本，通过后才替换旧文件。遇到软链接或缺少独立脚本标记的文件会停止。卸载时可在仓库中执行 `bash install.sh --uninstall`，或使用以下命令。
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/fluxmx/usernload/HEAD/install.sh | bash -s -- --uninstall
+```
+
+也可以在虚拟环境中执行 `python3 -m pip install .`，构建需要 setuptools 61 或更高版本。通过 pip 安装的版本请用 pip 卸载。
 
 ## 使用
 

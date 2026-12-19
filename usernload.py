@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# usernload standalone CLI
 """Live per-user TCP throughput for Linux, without a privileged packet capture."""
 import argparse
 import collections
@@ -635,7 +636,7 @@ def interactive(win, mon):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="usernload", description=__doc__)
     parser.add_argument("-i","--interface",help="filter by interface local addresses")
     parser.add_argument("-t","--interval",type=float,default=1,help="seconds between samples (default 1)")
     parser.add_argument("--history",type=int,default=60,help="samples to retain per user")

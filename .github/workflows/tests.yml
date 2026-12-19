@@ -20,6 +20,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m unittest -v
+      - run: bash tests/install.sh
       - run: python -m pip install .
       - name: Check installed CLI outside the source tree
         working-directory: ${{ runner.temp }}

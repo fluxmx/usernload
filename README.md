@@ -10,16 +10,25 @@ See which Linux users are sending and receiving TCP traffic. Follow each user's 
 
 You need Linux, Python 3.9+ with curses, the `ip` and `ss` commands from iproute2, and a mounted sysfs. No third-party Python packages are required at runtime. Run as a regular user. Your network namespace and permissions determine what you can see.
 
-From the project directory, install the standalone script.
+### Install with curl
+
+Run this as your own user if you trust the repository. It executes the installer and downloads the standalone script from the default branch.
 
 ```sh
-mkdir -p ~/.local/bin
-install -m 755 usernload.py ~/.local/bin/usernload
-export PATH="$HOME/.local/bin:$PATH"
-usernload
+curl -fsSL https://raw.githubusercontent.com/fluxmx/usernload/HEAD/install.sh | bash
 ```
 
-You can also run `python3 -m pip install .` in a virtual environment. The build requires setuptools 61 or later.
+To inspect the source first, clone the repository, review `install.sh` and `usernload.py`, then run `bash install.sh` from the checkout. Local installation uses the adjacent Python file without downloading it.
+
+The installer writes to `~/.local/bin/usernload`. If needed, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile and open a new terminal. Run `usernload` to start. For a custom destination set `USERNLOAD_BIN_DIR` on the **bash** side of the pipe.
+
+Repeat the command to upgrade. The installer checks the candidate before replacing an existing installation. It refuses symlinks and files without the standalone marker. To uninstall, run `bash install.sh --uninstall` in the checkout or use the following command.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/fluxmx/usernload/HEAD/install.sh | bash -s -- --uninstall
+```
+
+You can also run `python3 -m pip install .` in a virtual environment. The build requires setuptools 61 or later. Use pip to uninstall that version.
 
 ## Quick start
 
