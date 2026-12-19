@@ -131,6 +131,17 @@ SYSTEM 和 USERS 的每个用户行都按套接字 UID 汇总 TCP 流量，当�
 
 如需重新生成演示图，请安装 Pillow 和 DejaVu Sans Mono 字体，再运行 `PYTHONPATH=. python3 docs/render_demo.py`。脚本使用模拟账号、连接和流量，不读取机器的实时网络数据。
 
+### 发布正式版
+
+将 `usernload.py` 中的 `__version__` 和 `pyproject.toml` 中的 `version` 改为相同版本号。可选填 `docs/releases/vX.Y.Z.md` 作为发布说明。提交并推送修改后，在该提交上创建并推送一个新标签。以 0.8.2 为例：
+
+```sh
+git tag -a v0.8.2 -m "usernload v0.8.2"
+git push origin refs/tags/v0.8.2
+```
+
+只有新建的 `vX.Y.Z` 正式版标签会触发发布。六个 Python 版本的测试全部通过且版本号与标签一致后，GitHub Actions 会上传独立安装文件和 SHA256SUMS，标记为 Latest。未填写发布说明时由 GitHub 自动生成。普通分支推送、拉取请求和手动运行测试都不会发布。
+
 ## 许可证
 
 [MIT](LICENSE) © 2026 fluxmx

@@ -1,6 +1,11 @@
 name: Linux tests
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: ['**']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -25,12 +30,18 @@ jobs:
       - name: Check installed CLI outside the source tree
         working-directory: ${{ runner.temp }}
         run: |
-          usernload --version
+          version=$(python -c 'from importlib.metadata import version; print(version("usernload"))')
+          test "$(usernload --version)" = "usernload $version"
           usernload --help
           usernload --once --ascii -t 0.25
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v0.8.1' && github.repository == 'fluxmx/usernload'
+    if: >-
+      github.repository == 'fluxmx/usernload' &&
+      github.event_name == 'push' &&
+      github.ref_type == 'tag' &&
+      github.event.created &&
+      !github.event.deleted
     needs: test
     runs-on: ubuntu-22.04
     permissions:
@@ -41,12 +52,23 @@ jobs:
           persist-credentials: false
       - name: Verify version and prepare standalone files
         run: |
-          test "$(python3 usernload.py --version)" = "usernload ${GITHUB_REF_NAME#v}"
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          version=$(python3 usernload.py --version)
+          if [[ "$version" != "usernload ${GITHUB_REF_NAME#v}" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match $version"
+            exit 1
+          fi
           sha256sum usernload.py install.sh LICENSE > SHA256SUMS
-      - name: Publish the first stable release
+      - name: Publish stable release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          if [[ -s "$notes" ]]; then
+            args=(--notes-file "$notes")
+          else
+            args=(--generate-notes)
+          fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
-            --title "usernload $GITHUB_REF_NAME" --notes-file docs/releases/v0.8.1.md \
+            --title "usernload $GITHUB_REF_NAME" "${args[@]}" \
             usernload.py install.sh LICENSE SHA256SUMS

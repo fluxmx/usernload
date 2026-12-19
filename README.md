@@ -108,6 +108,17 @@ Run `python3 -m unittest -v` from the project root. GitHub Actions tests Python 
 
 To regenerate the animation, install Pillow and DejaVu Sans Mono, then run `PYTHONPATH=. python3 docs/render_demo.py`. The renderer feeds synthetic accounts, endpoints and counters into the terminal UI.
 
+### Publishing a stable release
+
+Update `__version__` in `usernload.py` and `version` in `pyproject.toml` to the same value. Optionally write `docs/releases/vX.Y.Z.md`. Commit and push the changes, then create and push one new tag for that commit. For example, for version 0.8.2:
+
+```sh
+git tag -a v0.8.2 -m "usernload v0.8.2"
+git push origin refs/tags/v0.8.2
+```
+
+Only a new stable tag such as `v0.8.2` triggers publication. All six Python test jobs must pass and the version must match the tag. GitHub Actions publishes the standalone files and SHA256SUMS, marks the release as Latest and generates release notes if the Markdown file is absent. Branch pushes, pull requests and manual test runs cannot publish.
+
 ## License
 
 [MIT](LICENSE) © 2026 fluxmx
