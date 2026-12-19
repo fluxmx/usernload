@@ -23,10 +23,10 @@ Run this as your own user if you trust the repository. This runs the installer f
 curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.sh | bash
 ```
 
-To pin a release, use its tag in the URL (supported since v0.8.3). For example, to install v0.8.3:
+To pin a release, use its tag in the URL. For example, to install v1.0.0:
 
 ```sh
-curl -fsSL https://github.com/fluxmx/usernload/releases/download/v0.8.3/install.sh | bash
+curl -fsSL https://github.com/fluxmx/usernload/releases/download/v1.0.0/install.sh | bash
 ```
 
 To inspect the source first, clone the repository, review `install.sh` and `usernload.py`, then run `bash install.sh` from the checkout. Local installation uses the adjacent Python file without downloading it.
@@ -117,14 +117,14 @@ To regenerate the animation, install Pillow and DejaVu Sans Mono, then run `bash
 
 ### Publishing a stable release
 
-Update `__version__` in `usernload.py` and `version` in `pyproject.toml` to the same value. Optionally write `docs/releases/vX.Y.Z.md`. Commit and push the changes, then create and push one new tag for that commit. For example, for version 0.8.2:
+Update `__version__` in `usernload.py` and `version` in `pyproject.toml` to the same value. Optionally write `docs/releases/vX.Y.Z.md`. Commit and push the changes, then create and push one new tag for that commit. For example, for version 1.0.1:
 
 ```sh
-git tag -a v0.8.2 -m "usernload v0.8.2"
-git push origin refs/tags/v0.8.2
+git tag -a v1.0.1 -m "usernload v1.0.1"
+git push origin refs/tags/v1.0.1
 ```
 
-Only a new stable tag such as `v0.8.2` triggers publication. All six Python test jobs must pass and the version must match the tag. GitHub Actions publishes the standalone files and SHA256SUMS, marks the release as Latest and generates release notes if the Markdown file is absent. Branch pushes, pull requests and manual test runs cannot publish.
+Only a new stable tag such as `v1.0.1` triggers publication. All six Python test jobs must pass and the version must match the tag. GitHub Actions publishes the standalone files and SHA256SUMS, marks the release as Latest and generates release notes if the Markdown file is absent. Branch pushes, pull requests and manual test runs cannot publish.
 
 ## License
 

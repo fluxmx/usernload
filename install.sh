@@ -24,7 +24,7 @@ main() {
         -h|--help)
             echo 'Usage: bash install.sh [--uninstall]'
             echo 'USERNLOAD_BIN_DIR selects the install directory (default ~/.local/bin).'
-            echo 'USERNLOAD_REF overrides the release tag for downloads (e.g. v0.8.2).'
+            echo 'USERNLOAD_REF overrides the release tag for downloads (e.g. v1.0.0).'
             return ;;
         ''|--uninstall) ;;
         *) fail 'Unknown option. Use --help.' ;;
@@ -71,7 +71,7 @@ main() {
         elif [[ "$ref" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]; then
             base="$base/download/$ref"
         else
-            fail 'USERNLOAD_REF must be latest or a stable tag such as v0.8.2.'
+            fail 'USERNLOAD_REF must be latest or a stable tag such as v1.0.0.'
         fi
         if [[ "$ref" != "$release_tag" || -z "$release_digest" ]]; then
             manifest=$(download "$base/SHA256SUMS") || fail 'Could not fetch SHA256SUMS.'
