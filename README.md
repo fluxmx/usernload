@@ -17,20 +17,26 @@ You need Linux, Python 3.9+ with curses, the `ip` and `ss` commands from iproute
 
 ### Install with curl
 
-Run this as your own user if you trust the repository. It executes the installer and downloads the standalone script from the default branch.
+Run this as your own user if you trust the repository. This runs the installer from the latest stable GitHub Release. It downloads the matching program from that release and checks its SHA256 digest before execution.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/fluxmx/usernload/HEAD/install.sh | bash
+curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.sh | bash
+```
+
+To pin a release, use its tag in the URL (supported since v0.8.3). For example, to install v0.8.3:
+
+```sh
+curl -fsSL https://github.com/fluxmx/usernload/releases/download/v0.8.3/install.sh | bash
 ```
 
 To inspect the source first, clone the repository, review `install.sh` and `usernload.py`, then run `bash install.sh` from the checkout. Local installation uses the adjacent Python file without downloading it.
 
 The installer writes to `~/.local/bin/usernload`. If needed, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile and open a new terminal. Run `usernload` to start. For a custom destination set `USERNLOAD_BIN_DIR` on the **bash** side of the pipe.
 
-Repeat the command to upgrade. The installer checks the candidate before replacing an existing installation. It refuses symlinks and files without the standalone marker. To uninstall, run `bash install.sh --uninstall` in the checkout or use the following command.
+Repeat the latest-release command to upgrade. Set `USERNLOAD_REF` to a stable tag on the bash side to override the version, including older releases. Branch names are no longer accepted. The installer checks the candidate before replacing an existing installation. It refuses symlinks and files without the standalone marker. To uninstall, run `bash install.sh --uninstall` in the checkout or use the following command.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/fluxmx/usernload/HEAD/install.sh | bash -s -- --uninstall
+curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.sh | bash -s -- --uninstall
 ```
 
 You can also run `python3 -m pip install .` in a virtual environment. The build requires setuptools 61 or later. Use pip to uninstall that version.

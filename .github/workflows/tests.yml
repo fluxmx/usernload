@@ -51,14 +51,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify version and prepare standalone files
-        run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          version=$(python3 usernload.py --version)
-          if [[ "$version" != "usernload ${GITHUB_REF_NAME#v}" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match $version"
-            exit 1
-          fi
-          sha256sum usernload.py install.sh LICENSE > SHA256SUMS
+        run: bash .github/prepare-release.sh "$GITHUB_REF_NAME"
       - name: Render and validate the release demo
         run: |
           sudo apt-get update -qq

@@ -17,20 +17,26 @@ Linux，Python 3.9+（含 curses），iproute2 的 ip 和 ss，已挂载 sysfs�
 
 ### 使用 curl 一键安装
 
-确认信任仓库后，以普通用户身份执行以下命令。它会运行安装脚本并从默认分支下载程序。
+确认信任仓库后，以普通用户身份执行以下命令。命令会运行最新正式版 Release 中的安装脚本。脚本从同一版本下载程序，并在执行前校验 SHA256。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/fluxmx/usernload/HEAD/install.sh | bash
+curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.sh | bash
+```
+
+从 v0.8.3 起，可以直接用带版本号的链接固定安装版本。例如安装 v0.8.3：
+
+```sh
+curl -fsSL https://github.com/fluxmx/usernload/releases/download/v0.8.3/install.sh | bash
 ```
 
 如需先检查代码，请克隆仓库，查看 `install.sh` 和 `usernload.py`，然后在项目目录执行 `bash install.sh`。本地安装会直接使用同目录的 Python 文件，无需联网。
 
 默认路径为 `~/.local/bin/usernload`。如果找不到命令，请在 Shell 配置文件中加入 `export PATH="$HOME/.local/bin:$PATH"`，重新打开终端后运行 `usernload`。如需自定义安装目录，请在管道右侧的 bash 命令前设置 `USERNLOAD_BIN_DIR`。
 
-重复执行安装命令即可升级。安装脚本会先检查新版本，通过后才替换旧文件。遇到软链接或缺少独立脚本标记的文件会停止。卸载时可在仓库中执行 `bash install.sh --uninstall`，或使用以下命令。
+重复执行 latest 安装命令即可升级。在管道右侧的 bash 前设置 `USERNLOAD_REF` 为正式版标签还可以指定更早版本。此参数不再接受分支名。安装脚本会先检查新版本，通过后才替换旧文件。遇到软链接或缺少独立脚本标记的文件会停止。卸载时可在仓库中执行 `bash install.sh --uninstall`，或使用以下命令。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/fluxmx/usernload/HEAD/install.sh | bash -s -- --uninstall
+curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.sh | bash -s -- --uninstall
 ```
 
 也可以在虚拟环境中执行 `python3 -m pip install .`，构建需要 setuptools 61 或更高版本。通过 pip 安装的版本请用 pip 卸载。

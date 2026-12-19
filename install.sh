@@ -2,20 +2,29 @@
 # Keep execution at the end so a truncated pipe cannot start an installation.
 set -euo pipefail
 
+# GitHub Actions pins both values in the published installer.
+release_tag=latest
+release_digest=''
+
 fail() {
     printf 'usernload: %s\n' "$*" >&2
     exit 1
 }
 
+download() {
+    curl -q -fsSL --proto '=https' --retry 2 --connect-timeout 10 --max-time 60 "$1"
+}
+
 main() {
-    local dir target src='' script ref url version dep
+    local base ref expected='' actual manifest
+    local dir target src='' script url version dep
     dir=${USERNLOAD_BIN_DIR:-"$HOME/.local/bin"}
     target="$dir/usernload"
     case "${1:-}" in
         -h|--help)
             echo 'Usage: bash install.sh [--uninstall]'
             echo 'USERNLOAD_BIN_DIR selects the install directory (default ~/.local/bin).'
-            echo 'USERNLOAD_REF selects a GitHub ref for downloads (default HEAD).'
+            echo 'USERNLOAD_REF overrides the release tag for downloads (e.g. v0.8.2).'
             return ;;
         ''|--uninstall) ;;
         *) fail 'Unknown option. Use --help.' ;;
@@ -55,10 +64,27 @@ main() {
         cat -- "$src" > "$tmp"
     else
         command -v curl >/dev/null || fail 'Install curl to download usernload.'
-        ref=${USERNLOAD_REF:-HEAD}
-        url="https://raw.githubusercontent.com/fluxmx/usernload/$ref/usernload.py"
-        curl -q -fsSL --proto '=https' --retry 2 --connect-timeout 10 --max-time 60 \
-            --output "$tmp" "$url" || fail "Download failed from $url"
+        ref=${USERNLOAD_REF:-$release_tag}
+        base=https://github.com/fluxmx/usernload/releases
+        if [[ "$ref" == latest ]]; then
+            base="$base/latest/download"
+        elif [[ "$ref" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]; then
+            base="$base/download/$ref"
+        else
+            fail 'USERNLOAD_REF must be latest or a stable tag such as v0.8.2.'
+        fi
+        if [[ "$ref" != "$release_tag" || -z "$release_digest" ]]; then
+            manifest=$(download "$base/SHA256SUMS") || fail 'Could not fetch SHA256SUMS.'
+            expected=$(awk '$2 == "usernload.py" {print $1}' <<< "$manifest")
+            [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || fail 'Invalid checksum manifest.'
+        fi
+        url="$base/usernload.py"
+        download "$url" > "$tmp" || fail "Download failed from $url"
+    fi
+    expected=${expected:-$release_digest}
+    if [[ -n "$expected" ]]; then
+        actual=$(sha256sum < "$tmp")
+        [[ "${actual%% *}" == "$expected" ]] || fail 'SHA256 mismatch for usernload.py.'
     fi
     grep -Fqx '# usernload standalone CLI' "$tmp" || fail 'Unexpected script content.'
     version=$(python3 "$tmp" --version) || fail 'The candidate failed its version check.'
