@@ -51,8 +51,6 @@ Rust 版发布后，安装脚本会根据 `uname -m` 选择 `usernload-linux-x86
 curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.sh | bash -s -- --uninstall
 ```
 
-保留的 Python 兼容版仍可通过 `python3 -m pip install .` 安装，需要 Python 3.9+ 和 curses。
-
 ## 使用
 
     usernload                         # 每秒采样，按用户名升序
@@ -176,7 +174,9 @@ git tag -a v2.0.1 -m "usernload v2.0.1"
 git push origin refs/tags/v2.0.1
 ```
 
-只有新建的 `vX.Y.Z` 正式版标签会触发发布。Rust、安装脚本和兼容版测试全部通过且版本号与标签一致后，GitHub Actions 会上传独立安装文件和 SHA256SUMS，标记为 Latest。未填写发布说明时由 GitHub 自动生成。普通分支推送、拉取请求和手动运行测试都不会发布。
+更新已有正式版标签时，若最新提交没有改动 Rust 源码、依赖、安装或演示脚本，工作流可同步发布说明，保留原有下载文件。
+
+只有新建的 `vX.Y.Z` 正式版标签会触发发布。Rust 和安装脚本测试全部通过且版本号与标签一致后，GitHub Actions 会上传独立安装文件和 SHA256SUMS，标记为 Latest。未填写发布说明时由 GitHub 自动生成。普通分支推送、拉取请求和手动运行测试都不会发布。
 
 ## 许可证
 

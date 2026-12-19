@@ -51,8 +51,6 @@ Repeat the latest-release command to upgrade. Set `USERNLOAD_REF` to a stable ta
 curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.sh | bash -s -- --uninstall
 ```
 
-The legacy Python implementation remains available through `python3 -m pip install .` and requires Python 3.9+ with curses.
-
 ## Quick start
 
 ```sh
@@ -152,6 +150,8 @@ Update the package version in `Cargo.toml` and refresh `Cargo.lock`. Optionally 
 git tag -a v2.0.1 -m "usernload v2.0.1"
 git push origin refs/tags/v2.0.1
 ```
+
+Updating an existing stable tag can synchronize its release notes when the latest commit leaves Rust sources, dependencies, installer and demo unchanged. Published assets stay in place.
 
 Only a new stable tag such as `v2.0.1` triggers publication. All tests must pass and the version must match the tag. GitHub Actions publishes the standalone files and SHA256SUMS, marks the release as Latest and generates release notes if the Markdown file is absent. Branch pushes, pull requests and manual test runs cannot publish.
 

@@ -20,7 +20,6 @@ jobs:
       - run: cargo fmt --check && cargo test --locked
       - run: bash tests/install.sh
       - run: target/release/usernload --once --ascii -t 0.25
-      - run: python3 -m unittest -v
 
   release:
     if: >-
@@ -68,3 +67,29 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
             --title "usernload $GITHUB_REF_NAME" "${args[@]}" \
             usernload-linux-x86_64 usernload-linux-aarch64 install.sh LICENSE SHA256SUMS docs/demo.gif
+
+  update-notes:
+    if: >-
+      github.repository == 'fluxmx/usernload' &&
+      github.event_name == 'push' &&
+      github.ref_type == 'tag' &&
+      !github.event.created &&
+      !github.event.deleted
+    needs: test
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Sync release notes without replacing verified binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          git diff --exit-code HEAD^ HEAD -- src Cargo.toml Cargo.lock install.sh docs/render_demo.py docs/build-demo.sh
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          test -s "$notes"
+          gh release edit "$GITHUB_REF_NAME" --notes-file "$notes"
