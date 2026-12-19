@@ -18,7 +18,7 @@ import sys
 import time
 from pathlib import Path
 
-__version__ = "0.8.1"
+__version__ = "0.8.2"
 FIELDS = re.compile(r'\b(uid|ino|sk|bytes_received|bytes_sent|bytes_acked):([\da-fA-F]+)\b')
 SORTS = ("down", "up", "connections", "user")
 
