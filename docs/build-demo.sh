@@ -2,7 +2,10 @@
 # Build from the checkout and decode every frame before publishing it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PYTHONPATH=. python3 docs/render_demo.py
+frames=$(mktemp)
+trap 'rm -f -- "$frames"' EXIT
+USERNLOAD_DEMO_FRAMES="$frames" cargo test --locked ui::tests::demo_frames -- --exact
+python3 docs/render_demo.py "$frames"
 python3 - <<'PY'
 from PIL import Image
 

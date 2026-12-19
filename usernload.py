@@ -13,6 +13,7 @@ import os
 import pwd
 import re
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -30,9 +31,15 @@ def command(*args):
     return p.stdout
 
 
-def address(value):
+@functools.lru_cache(maxsize=4096)
+def address_info(value):
     ip = ipaddress.ip_address(value.strip("[]").split("%")[0])
-    return str(getattr(ip, "ipv4_mapped", None) or ip)
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return str(ip), ip.is_loopback
+
+
+def address(value):
+    return address_info(value)[0]
 
 
 def interfaces():
@@ -41,22 +48,23 @@ def interfaces():
             for item in json.loads(command("ip", "-j", "address", "show"))}
 
 
-def snapshot(text, devices, interface=None, include_local=False, processes=None):
+def record_process(key, details, processes):
+    proc = re.search(r'users:\(\("([^"]+)",pid=(\d+)', details)
+    if proc:
+        name = re.sub(r'[^ -~]', '?', proc[1])
+        processes[key] = f"{proc[2]} {name}"
+
+
+def connections(text):
     """Match by local IP, using the stable socket cookie rather than a PID."""
-    local = set().union(*devices.values())
-    selected = devices[interface] if interface else None
-    result = {}
     for row in text.splitlines():
         parts = row.split(None, 4)
         if len(parts) < 5:
             continue
         try:
-            src, dst = (address(x.rsplit(":", 1)[0]) for x in parts[2:4])
+            src, _ = address_info(parts[2].rsplit(":", 1)[0])
+            dst, loopback = address_info(parts[3].rsplit(":", 1)[0])
         except ValueError:
-            continue
-        if selected is not None and src not in selected:
-            continue
-        if not include_local and (dst in local or ipaddress.ip_address(dst).is_loopback):
             continue
         fields = dict(FIELDS.findall(parts[4]))
         uid = int(fields.get("uid", 0))  # iproute2 omits uid:0
@@ -64,13 +72,94 @@ def snapshot(text, devices, interface=None, include_local=False, processes=None)
         if not cookie or cookie == "0":
             continue
         key = (uid, cookie, parts[2], parts[3])
+        pair = (int(fields.get("bytes_received", 0)),
+                int(fields.get("bytes_sent", fields.get("bytes_acked", 0))))
+        yield key, pair, src, dst, loopback, parts[4]
+
+
+# Linux UAPI: inet_diag_msg followed by aligned netlink attributes.
+def diag_connection(msg):
+    if len(msg) < 72:
+        raise ValueError("short inet_diag_msg")
+    family = msg[0]
+    if family not in (socket.AF_INET, socket.AF_INET6):
+        raise ValueError("unexpected address family")
+    size = 4 if family == socket.AF_INET else 16
+    sport, dport = struct.unpack_from("!HH", msg, 4)
+    interface, low, high = struct.unpack_from("=III", msg, 40)
+    uid, = struct.unpack_from("=I", msg, 64)
+    cookie = f"{high << 32 | low:x}"
+
+    def endpoint(offset, port):
+        host = socket.inet_ntop(family, msg[offset:offset+size])
+        ip, loopback = address_info(host)
+        if interface:
+            host += "%" + socket.if_indextoname(interface)
+        if size == 16:
+            host = f"[{host}]"
+        return f"{host}:{port}", ip, loopback
+
+    pos = 72
+    while pos + 4 <= len(msg):
+        length, kind = struct.unpack_from("=HH", msg, pos)
+        if length < 4 or pos + length > len(msg):
+            raise ValueError("bad inet_diag attribute")
+        if kind == 2 and length >= 140:  # INET_DIAG_INFO, struct tcp_info
+            acked, rx = struct.unpack_from("=QQ", msg, pos + 4 + 120)
+            sent = struct.unpack_from("=Q", msg, pos + 4 + 200)[0] if length >= 212 else 0
+            local, src, _ = endpoint(8, sport)
+            remote, dst, loopback = endpoint(24, dport)
+            return (uid, cookie, local, remote), (rx, sent or acked), src, dst, loopback, None
+        pos += (length + 3) & ~3
+    raise ValueError("TCP counters unavailable")
+
+
+def diag_dump(sock, family):
+    # SOCK_DIAG_BY_FAMILY, NLM_F_REQUEST | NLM_F_DUMP, TCP_ESTABLISHED
+    request = struct.pack("=IHHIIBBBBI48x", 72, 20, 0x301, 1, 0,
+                          family, socket.IPPROTO_TCP, 2, 0, 1 << 1)
+    sock.sendto(request, (0, 0))
+    while True:
+        data, _, flags, sender = sock.recvmsg(262144)
+        if sender[0] or flags & socket.MSG_TRUNC or not data:
+            raise ValueError("invalid netlink datagram")
+        pos = 0
+        while pos < len(data):
+            length, kind, flags, seq, _ = struct.unpack_from("=IHHII", data, pos)
+            if length < 16 or pos + length > len(data) or seq != 1 or flags & 0x10:
+                raise ValueError("incomplete netlink dump")
+            msg = data[pos+16:pos+length]
+            if kind == 3:  # NLMSG_DONE
+                if msg and struct.unpack_from("=i", msg)[0]:
+                    raise ValueError("failed netlink dump")
+                return
+            if kind != 20:
+                raise ValueError("unexpected netlink reply")
+            yield diag_connection(msg)
+            pos += (length + 3) & ~3
+
+
+def diag_connections():
+    # Materialize both families before updating any view. A partial dump
+    # must be discarded in full if we switch to ss.
+    with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 4) as sock:  # NETLINK_SOCK_DIAG
+        sock.settimeout(2)
+        return [row for family in (socket.AF_INET, socket.AF_INET6)
+                for row in diag_dump(sock, family)]
+
+
+def snapshot(text, devices, interface=None, include_local=False, processes=None):
+    local = set().union(*devices.values())
+    selected = devices[interface] if interface else None
+    result = {}
+    for key, pair, src, dst, loopback, details in connections(text):
+        if selected is not None and src not in selected:
+            continue
+        if not include_local and (dst in local or loopback):
+            continue
+        result[key] = pair
         if processes is not None:
-            proc = re.search(r'users:\(\("([^"]+)",pid=(\d+)', parts[4])
-            if proc:
-                name = re.sub(r'[^ -~]', '?', proc[1])
-                processes[key] = f"{proc[2]} {name}"
-        result[key] = (int(fields.get("bytes_received", 0)),
-                       int(fields.get("bytes_sent", fields.get("bytes_acked", 0))))
+            record_process(key, details, processes)
     return result
 
 
@@ -273,7 +362,8 @@ class View:
                 return name
             column = SORTS.index(self.args.sort)
             return (self.rows[uid][column] * (-1 if self.args.order == "desc" else 1), *name)
-        return sorted(system,key=key), sorted(users,key=key)
+        reverse = self.args.sort == "user" and self.args.order == "desc"
+        return sorted(system, key=key, reverse=reverse), sorted(users, key=key, reverse=reverse)
 
 
 class Monitor:
@@ -284,6 +374,7 @@ class Monitor:
         self.refresh()
         self.show_stats = True
         self.samples = 0
+        self.use_diag = hasattr(socket, "AF_NETLINK")
 
     def refresh(self):
         self.devices = interfaces()
@@ -291,6 +382,10 @@ class Monitor:
             if not self.views:
                 raise ValueError("Unknown interface. Available: " + ", ".join(self.devices))
             self.args.interface = None
+        self.owners = collections.defaultdict(list)
+        for name, ips in self.devices.items():
+            for ip in ips:
+                self.owners[ip].append(name)
         self.choices = [None, *(n for n in self.devices if n != "lo")]
         if "lo" in self.devices:
             self.choices.append("lo")
@@ -304,22 +399,27 @@ class Monitor:
         i = self.choices.index(self.args.interface)
         self.args.interface = self.choices[(i + step) % len(self.choices)]
 
+    def read_connections(self, detail):
+        if self.use_diag and not detail:
+            try:
+                return diag_connections()
+            except (OSError, ValueError, struct.error):
+                self.use_diag = False
+        text = command("ss", "-HtnOiep" if detail else "-HtnOie", "state", "established")
+        return connections(text)
+
     def sample(self, detail=False):
         if self.samples and self.samples % 30 == 0:
             self.refresh()
         self.processes = {}
-        text = command("ss", "-HtnOiep" if detail else "-HtnOie", "state", "established")
         by_device = {k:{} for k in self.choices}
-        owners = collections.defaultdict(list)
-        for name, ips in self.devices.items():
-            for ip in ips:
-                owners[ip].append(name)
-        for key, pair in snapshot(text, self.devices, include_local=True, processes=self.processes if detail else None).items():
-            src, dst = (address(x.rsplit(":",1)[0]) for x in key[2:])
-            local = dst in owners or ipaddress.ip_address(dst).is_loopback
+        for key, pair, src, dst, loopback, details in self.read_connections(detail):
+            if detail:
+                record_process(key, details, self.processes)
+            local = dst in self.owners or loopback
             if not local or self.args.include_local:
                 by_device[None][key] = pair
-            for name in owners.get(src, ()):
+            for name in self.owners.get(src, ()):
                 if not local or self.args.include_local or name == "lo":
                     by_device[name][key] = pair
         counters = {n:nic_totals([n]) for n in self.devices}
@@ -347,9 +447,36 @@ class Monitor:
 
 class Cursor:
     def __init__(self):
+        self.query = ""
+        self.editing = False
+        self.active_only = False
         self.uid = None
         self.detail = False
         self.scroll = 0
+
+    def groups(self, view):
+        system, users = view.groups()
+        if not self.query and not self.active_only:
+            return system, users
+        query = self.query.casefold()
+
+        def matches(uid):
+            if self.active_only and not any(view.rows[uid][:2]):
+                return False
+            return query in username(uid).casefold() or query == str(uid)
+
+        return [u for u in system if matches(u)], [u for u in users if matches(u)]
+
+    def edit(self, key):
+        if key == 27:
+            self.query = ""
+            self.editing = False
+        elif key in (10, 13, curses.KEY_ENTER):
+            self.editing = False
+        elif key in (8, 127, curses.KEY_BACKSPACE):
+            self.query = self.query[:-1]
+        elif 32 <= key <= 126 and len(self.query) < 24:
+            self.query += chr(key)
 
     def move(self, groups, step):
         ids = groups[0] + groups[1]
@@ -363,7 +490,7 @@ class Cursor:
     def enter(self, groups):
         if self.detail:
             self.detail = False
-        elif self.uid is not None:
+        elif self.uid in groups[0] or self.uid in groups[1]:
             self.detail = True
         elif groups[1] or groups[0]:
             self.uid = (groups[1] or groups[0])[0]
@@ -442,14 +569,39 @@ SHORTCUTS = (
     ("b", "Bytes / bits", "g", "Recalculate scale"),
     ("t", "Session stats", "[ / ]", "Interval x0.5 / x2"),
     ("Space", "Pause / resume", "Esc", "Back / deselect / quit"),
-    ("?", "Toggle help", "q", "Quit"),
+    ("/", "Filter name/UID", "a", "Active only"),
 )
 
 
-def draw_help(put, h, w):
+# Terminal rendition of docs/brand/logo-dark.svg. Keep the CLI standalone.
+HELP_LOGO = (
+    ("▄▄        ▄  ", "                    ", "      █                █"),
+    ("██ ▄██▄ ▄███▄", "▄  ▄  ▄▄▄  ▄▄▄  ▄▄▄ ", "▄▄▄▄  █  ▄▄▄   ▄▄▄  ▄▄▄█"),
+    ("██  ▀▀    █  ", "█  █ █▄▄  █▄▄▄█ █▀  ", "█▀  █ █ █   █  ▄▄█ █   █"),
+    ("██   ▄ ▄█ █  ", "█  █  ▄▄█ █▄▄▄  █   ", "█   █ █ █   █ █  █ █   █"),
+    (" ▀█▄▄▄▄▄▄█▀  ", " ▀▀▀ ▀▀▀   ▀▀▀  ▀   ", "▀   ▀ ▀  ▀▀▀   ▀▀▀  ▀▀▀▀"),
+)
+
+
+def draw_help(put, h, w, ascii_only=False):
     width = min(w-1, 74)
-    x, y = (w-width)//2, (h-len(SHORTCUTS)-2)//2
-    for dy, label in ((0, " Keyboard shortcuts "), (len(SHORTCUTS)+1, " ? / Esc to close ")):
+    spare = h - len(SHORTCUTS) - 2
+    banner = len(HELP_LOGO)+1 if spare >= len(HELP_LOGO)+1 else 0
+    x, y = (w-width)//2, (spare-banner)//2
+    heading = " usernload  |  Keyboard shortcuts "
+    if banner:
+        put(y, x, "+"+"-"*(width-2)+"+", 3, True)
+        for i, (icon, user, nload) in enumerate(HELP_LOGO, 1):
+            put(y+i, x, "|"+" "*(width-2)+"|")
+            left = x + (width-len(icon)-3-len(user)-len(nload))//2
+            for part, color in ((icon, 2), ("   "+user, 0), (nload, 1)):
+                if ascii_only:
+                    part = part.translate(str.maketrans("█▀▄", "#^-"))
+                put(y+i, left, part, color, True)
+                left += len(part)
+        y += banner
+        heading = " Keyboard shortcuts "
+    for dy, label in ((0, heading), (len(SHORTCUTS)+1, " ? / Esc close    q quit ")):
         put(y+dy, x, "+"+label.center(width-2, "-")+"+", 3, True)
     for line, (key, action, key2, action2) in enumerate(SHORTCUTS, 1):
         put(y+line, x, "|"+" "*(width-2)+"|")
@@ -493,10 +645,13 @@ def draw(win, monitor, offsets, cursor, paused, help_open=False):
     if cursor.detail:
         draw_detail(put, monitor, cursor, h, w, fmt)
         if help_open:
-            draw_help(put, h, w)
+            draw_help(put, h, w, args.ascii)
         win.refresh()
         return
-    put(1,1,f"NIC  RX {fmt(mon.nic[0])}    TX {fmt(mon.nic[1])}    {args.interval:g}s")
+    put(1,1,"NIC",0,True)
+    put(1,6,f"RX {fmt(mon.nic[0]):>12}",1,True)
+    put(1,24,f"TX {fmt(mon.nic[1]):>12}",2,True)
+    put(1,42,f"every {args.interval:g}s")
     mode = args.scale + (" fixed" if args.rx_max and args.tx_max else " mixed" if args.rx_max or args.tx_max else "")
     smooth = f"EMA {args.smooth:g}s" if args.smooth else "raw"
     put(2,1,f"TCP {args.sort} {args.order} | m: {mode} | {width} pts  {smooth}")
@@ -545,7 +700,13 @@ def draw(win, monitor, offsets, cursor, paused, help_open=False):
                     line = f"  {direction:<4}  MIN {low:>12}  MAX {high:>12}  TOTAL {amount:>12}"
                     cell(0,line.ljust(w-1),i+1,i+1)
 
-    system, users = mon.groups()
+    system, users = cursor.groups(mon)
+    filtering = cursor.active_only or cursor.query or cursor.editing
+    if filtering:
+        count = len(system) + len(users)
+        label = "ACTIVE" if cursor.active_only else "ALL"
+        query = "/" + cursor.query + ("_" if cursor.editing else "")
+        put(2,1,f"{label}  {query}  {count}/{len(mon.rows)} users".ljust(w-2),3,True)
     focus = 0 if cursor.uid in system else 1
     extra = 5 if monitor.show_stats and h >= 14+2*stride else 0
     if extra:
@@ -563,16 +724,26 @@ def draw(win, monitor, offsets, cursor, paused, help_open=False):
         if len(group) > slots:
             title += f"   {start+1}-{start+slots}"
         put(y,1,(title+"  ").ljust(w-3,"-"),3 if focus == idx else 0)
+        if group and w >= len(title)+42:
+            for i, direction in enumerate(("DOWN", "UP")):
+                subtotal = sum(mon.rows[uid][i] for uid in group)
+                put(y,w-40+19*i,f" {direction:>4} {fmt(subtotal):>12} ",i+1,True)
         y += 1
         for uid in group[start:start+slots]:
             row(y,uid)
             y += stride
     put(h-3,1,"-"*(w-3))
     row(h-2,None)
-    helptext = "< > NIC  j/k select  Enter details  m scale  b units  h me  t stats  ? help  q quit"
-    put(h-1,1,helptext if w>=len(helptext)+2 else "< > NIC  j/k select  Enter view  t stats  ? help  q quit",3)
+    helptext = "Left/Right NIC  j/k select  Enter details  / filter  a active  t stats  ? help  q quit"
+    if w < len(helptext)+3:
+        helptext = "j/k select  Enter view  / filter  a active  ? help  q quit"
+    if cursor.editing:
+        helptext = "Type name or UID    Enter apply    Esc clear"
+    elif filtering:
+        helptext = "Enter details  / filter  a active  Esc clear  ? help  q quit"
+    put(h-1,1,helptext,3)
     if help_open:
-        draw_help(put, h, w)
+        draw_help(put, h, w, args.ascii)
     win.refresh()
 
 
@@ -606,11 +777,17 @@ def interactive(win, mon):
     offsets, paused, due = [0,0], False, 0.
     while True:
         if not paused and time.monotonic() >= due:
+            started = time.monotonic()
             mon.sample(cursor.detail)
-            due = time.monotonic()+mon.args.interval
+            due = started + mon.args.interval
+            if due <= time.monotonic():
+                due = time.monotonic() + mon.args.interval
         draw(win, mon, offsets, cursor, paused, help_open)
         win.timeout(500 if paused else max(1,int((due-time.monotonic())*1000)))
         k = win.getch()
+        if cursor.editing:
+            cursor.edit(k)
+            continue
         if k == ord("q"):
             break
         if k == ord("?"):
@@ -623,20 +800,32 @@ def interactive(win, mon):
         if k == 27:
             if cursor.detail:
                 cursor.detail = False
+            elif cursor.query or cursor.active_only:
+                cursor.query = ""
+                cursor.active_only = False
+                offsets = [0,0]
             elif cursor.uid is not None:
                 cursor.uid = None
             else:
                 break
             continue
+        if not cursor.detail and k in (ord("/"), ord("a")):
+            cursor.uid = None
+            offsets = [0,0]
+            if k == ord("/"):
+                cursor.editing = True
+            else:
+                cursor.active_only = not cursor.active_only
+            continue
         if k in (10,13,curses.KEY_ENTER):
-            cursor.enter(mon.active.groups())
+            cursor.enter(cursor.groups(mon.active))
             continue
         if k in (curses.KEY_LEFT,curses.KEY_RIGHT):
             cursor.scroll = 0
             mon.switch(1 if k == curses.KEY_RIGHT else -1)
             offsets = [0,0]
         elif k == 9:
-            cursor.tab(mon.active.groups())
+            cursor.tab(cursor.groups(mon.active))
         elif k == ord("t"):
             mon.show_stats = not mon.show_stats
         elif k == ord("h"):
@@ -659,9 +848,9 @@ def interactive(win, mon):
             mon.args.order = "asc" if mon.args.order == "desc" else "desc"
             offsets = [0,0]
         elif k in (ord("j"),curses.KEY_DOWN):
-            cursor.move(mon.active.groups(),1)
+            cursor.move(cursor.groups(mon.active),1)
         elif k in (ord("k"),curses.KEY_UP):
-            cursor.move(mon.active.groups(),-1)
+            cursor.move(cursor.groups(mon.active),-1)
         elif k == ord(" "):
             paused = not paused
             if not paused:

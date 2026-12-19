@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/fluxmx/usernload/releases/latest"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/fluxmx/usernload?color=0969da"></a>
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/license-MIT-238636"></a>
-  <a href="pyproject.toml"><img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-3776AB"></a>
+  <a href="Cargo.toml"><img alt="Rust" src="https://img.shields.io/badge/Rust-Linux-b7410e"></a>
   <a href="https://github.com/fluxmx/usernload/actions/workflows/tests.yml"><img alt="Linux tests" src="https://github.com/fluxmx/usernload/actions/workflows/tests.yml/badge.svg?branch=main"></a>
 </p>
 
@@ -21,33 +21,37 @@
 
 ## 安装
 
-Linux，Python 3.9+（含 curses），iproute2 的 ip 和 ss，已挂载 sysfs。无需第三方 Python 运行依赖。一般无需 root，统计范围取决于当前网络命名空间和系统权限。
+Linux 预编译文件支持 x86-64 和 ARM64，无需安装 Python 或 Rust。运行时需要 iproute2 的 `ip` 和 `ss`，并已挂载 sysfs。一般无需 root，统计范围取决于当前网络命名空间和系统权限。
 
-### 使用 curl 一键安装
+### 从源码安装 Rust 版
 
-确认信任仓库后，以普通用户身份执行以下命令。命令会运行最新正式版 Release 中的安装脚本。脚本从同一版本下载程序，并在执行前校验 SHA256。
+在有稳定版 Rust 和 Cargo 的机器上运行 `cargo build --locked --release`。运行 `target/release/usernload` 或执行 `bash install.sh` 安装到用户目录。构建时可能需要联网获取依赖。
+
+### 使用 curl 安装正式版
+
+以下命令运行最新正式版的安装脚本。从 v2.0.0 开始，脚本安装 Linux 原生可执行文件，可直接升级同目录下通过独立脚本安装的 Python 旧版。
 
 ```sh
 curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.sh | bash
 ```
 
-可以直接用带版本号的链接固定安装版本。例如安装 v1.0.0：
+可以直接用带版本号的链接固定安装版本。例如安装 v2.0.0：
 
 ```sh
-curl -fsSL https://github.com/fluxmx/usernload/releases/download/v1.0.0/install.sh | bash
+curl -fsSL https://github.com/fluxmx/usernload/releases/download/v2.0.0/install.sh | bash
 ```
 
-如需先检查代码，请克隆仓库，查看 `install.sh` 和 `usernload.py`，然后在项目目录执行 `bash install.sh`。本地安装会直接使用同目录的 Python 文件，无需联网。
+Rust 版发布后，安装脚本会根据 `uname -m` 选择 `usernload-linux-x86_64` 或 `usernload-linux-aarch64`，校验 SHA256 后安装。
 
 默认路径为 `~/.local/bin/usernload`。如果找不到命令，请在 Shell 配置文件中加入 `export PATH="$HOME/.local/bin:$PATH"`，重新打开终端后运行 `usernload`。如需自定义安装目录，请在管道右侧的 bash 命令前设置 `USERNLOAD_BIN_DIR`。
 
-重复执行 latest 安装命令即可升级。在管道右侧的 bash 前设置 `USERNLOAD_REF` 为正式版标签还可以指定更早版本。此参数不再接受分支名。安装脚本会先检查新版本，通过后才替换旧文件。遇到软链接或缺少独立脚本标记的文件会停止。卸载时可在仓库中执行 `bash install.sh --uninstall`，或使用以下命令。
+重复执行 latest 安装命令即可升级。在管道右侧的 bash 前设置 `USERNLOAD_REF` 为正式版标签可指定含对应二进制文件的版本。此参数不再接受分支名。安装脚本会先检查新版本，通过后才替换旧文件。遇到软链接或缺少程序标记的文件会停止。卸载时可在仓库中执行 `bash install.sh --uninstall`，或使用以下命令。
 
 ```sh
 curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.sh | bash -s -- --uninstall
 ```
 
-也可以在虚拟环境中执行 `python3 -m pip install .`，构建需要 setuptools 61 或更高版本。通过 pip 安装的版本请用 pip 卸载。
+保留的 Python 兼容版仍可通过 `python3 -m pip install .` 安装，需要 Python 3.9+ 和 curses。
 
 ## 使用
 
@@ -73,6 +77,18 @@ curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.
 
 按 `b` 同时切换网卡 RX/TX、用户上下行和 TCP 总计。切换保留历史采样、排序和曲线比例。固定刻度参数始终以字节每秒输入，例如 `--rx-max 125000000` 对应 1 Gbps。
 
+分组标题汇总所有匹配用户的上下行速率，包括屏幕外的行。筛选不影响 **TOTAL TCP**、网卡计数和历史记录。
+
+## 实时界面
+
+终端达到 72 列时，顶部会显示网卡 RX 和 TX 曲线。**DOWN%** 和 **UP%** 分别表示该用户在当前视图 TCP 总下载和总上传中的占比，筛选时分母保持不变。数据不可用时显示短横线。占比需要至少 88 列，统计表占用空间过多时可按 **t** 收起。
+
+详情页的 **RTT ms** 是平滑后的 TCP 往返时间，**RETX%** 是连接建立以来重传字节数占发送字节数的百分比，不能直接当作丢包率。终端不足 106 列时，按小写 **l** 在速率和这两项指标之间切换。采集在后台执行，详情页每 5 秒最多刷新一次进程名。
+
+单击列名排序，再次单击反转方向。单击用户行选中，再次单击进入详情，右键返回。滚轮可切换用户或滚动连接列表。使用 `--no-mouse` 可让终端自行处理鼠标。
+
+按大写 **W** 保存排序、活跃优先、速率单位、高亮、曲线刻度和采样间隔。配置文件位于 `$XDG_CONFIG_HOME/usernload/preferences.json`，默认是 `~/.config/usernload/preferences.json`。只有交互模式读取配置，命令行参数优先。可用 `--no-config` 忽略配置。配置中不保存连接和流量数据。
+
 ## 快捷键和分组
 
 | 按键 | 功能 |
@@ -84,7 +100,12 @@ curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.
 | n / d / u / c | 用户名升序、下载降序、上传降序、连接数降序 |
 | r | 反转当前排序方向，列名箭头显示方向 |
 | s | 轮换排序字段 |
-| Tab | 跳至另一分区的首位用户 |
+| `/` | 在概览中按用户名片段或完整 UID 实时筛选，Enter 确认，Esc 清除 |
+| a | 切换为只显示最近一次采样中有下载或上传流量的用户 |
+| p | 在各分组内将有流量的用户排在前面，保留各自的排序，也可使用 `--active-first` |
+| l | 窄屏详情页切换速率与延迟、重传指标 |
+| W | 保存交互偏好 |
+| Tab | 跳至另一分区的首位用户，帮助框内翻页 |
 | ↑ / ↓ 或 k / j | 选择上一位或下一位用户，详情页滚动连接列表 |
 | m | 在 shared、auto、log 之间循环切换，详情页同样有效 |
 | g | 用保留历史重新计算自动刻度 |
@@ -92,7 +113,7 @@ curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.
 | 空格 | 暂停或恢复 |
 | [ / ] | 减半或加倍采样间隔 |
 | Enter | 查看选中用户详情，再按返回 |
-| Esc | 返回概览、取消选中、退出 |
+| Esc | 返回概览、清除筛选、取消选中、退出 |
 | q | 直接退出 |
 
 ## 用户详情
@@ -131,31 +152,31 @@ SYSTEM 和 USERS 的每个用户行都按套接字 UID 汇总 TCP 流量，当�
 
 - MIN 和 MAX 是各采样区间平均速率的最小值和最大值，按实际经过时间计算，包含零速率，不经过曲线平滑。首个快照仅作基线。用户只在有连接或行仍处于保留期时记录速率。
 - TOTAL 累加实际观测到的字节增量，按十进制字节显示。按 `b` 只切换速率单位。网卡计数器连续且接口集合稳定时，改变采样间隔通常不影响相同起止时刻的 NIC 总量。TCP 可能漏掉短连接和连接关闭前的最后一段流量。
-- 默认每秒采样一次。例如 0.25 秒内传完 100 MB，随后空闲 0.75 秒，按整秒测得 100 MB/s，对齐突发时段的 0.25 秒采样可测得 400 MB/s。用 `usernload -t 0.25` 或按 `[` 缩短间隔，按 `]` 延长。频繁调用 ss 会增加开销，实际间隔可能更长。切换间隔后已有极值保留，比较峰值时建议固定间隔。
+- 默认每秒采样一次。例如 0.25 秒内传完 100 MB，随后空闲 0.75 秒，按整秒测得 100 MB/s，对齐突发时段的 0.25 秒采样可测得 400 MB/s。用 `usernload -t 0.25` 或按 `[` 缩短间隔，按 `]` 延长。频繁采样会增加开销，实际间隔可能更长。切换间隔后已有极值保留，比较峰值时建议固定间隔。
 
 ## 统计口径
 
 - NIC 读取 /sys/class/net 的 RX/TX，包括 UDP 和协议开销。默认汇总非 lo 接口，桥、隧道和虚拟设备可能重复计数。指定接口看单网卡。
-- TOTAL TCP 按 ss -HtnOie 的已建立 TCP 连接计算相邻采样的字节差，使用单调时钟。默认排除本机目标，避免本地代理两次计数。指定 lo 自动包含本机连接。按网卡过滤依据源地址，策略路由、VPN、跨接口回包可能与实际出口不同。
+- TOTAL TCP 按已建立 TCP 连接计算相邻采样的字节差，使用单调时钟。概览通过 Linux SOCK_DIAG 直接读取计数器。读取失败时，本次运行后续改用 `ss`。详情页使用 `ss -p` 获取进程名。默认排除本机目标，避免本地代理两次计数。指定 lo 自动包含本机连接。按网卡过滤依据源地址，策略路由、VPN、跨接口回包可能与实际出口不同。
 - 套接字 UID 不一定是发起任务的账号。共享代理会归到代理进程账号，内核 NFS 连接可能归到 root。不能由此拆分用户各自的 NFS 读写。
 - 短连接、采样间隔内关闭的连接、不可见连接、UDP/QUIC 可能漏计。系统省略 uid:0 时按 UID 0 处理。新连接计入首次观测到的累计字节。适用于观察趋势，不适合计费。
 
 ## 开发与测试
 
-在项目根目录运行 `python3 -m unittest -v`。GitHub Actions 在 Linux 上测试 Python 3.9 至 3.14，并检查安装后的命令行入口。
+在项目根目录运行 `cargo test --locked` 和 `bash tests/install.sh`。在支持 SOCK_DIAG 的 Linux 上执行 `cargo test live_backends -- --ignored --nocapture` 可对比实时采样。
 
-如需重新生成演示图，请安装 Pillow 和 DejaVu Sans Mono 字体，再运行 `bash docs/build-demo.sh`。脚本使用模拟数据，逐帧验证生成的 `docs/demo.gif`。Git 已忽略此文件。每次发布正式版时，GitHub Actions 从对应标签生成 GIF 并上传到该版本的 Release。README 展示最新正式版的演示图。
+如需重新生成演示图，请安装 Cargo、Python 3、Pillow 和 DejaVu Sans Mono 字体，再运行 `bash docs/build-demo.sh`。脚本使用模拟数据，逐帧验证生成的 `docs/demo.gif`。Git 已忽略此文件。每次发布正式版时，GitHub Actions 从对应标签生成 GIF 并上传到该版本的 Release。README 展示最新正式版的演示图。
 
 ### 发布正式版
 
-将 `usernload.py` 中的 `__version__` 和 `pyproject.toml` 中的 `version` 改为相同版本号。可选填 `docs/releases/vX.Y.Z.md` 作为发布说明。提交并推送修改后，在该提交上创建并推送一个新标签。以 1.0.1 为例：
+更新 `Cargo.toml` 中的版本并同步 `Cargo.lock`。可选填 `docs/releases/vX.Y.Z.md`。在已提交的版本上创建并推送一个新标签，例如 2.0.1。
 
 ```sh
-git tag -a v1.0.1 -m "usernload v1.0.1"
-git push origin refs/tags/v1.0.1
+git tag -a v2.0.1 -m "usernload v2.0.1"
+git push origin refs/tags/v2.0.1
 ```
 
-只有新建的 `vX.Y.Z` 正式版标签会触发发布。六个 Python 版本的测试全部通过且版本号与标签一致后，GitHub Actions 会上传独立安装文件和 SHA256SUMS，标记为 Latest。未填写发布说明时由 GitHub 自动生成。普通分支推送、拉取请求和手动运行测试都不会发布。
+只有新建的 `vX.Y.Z` 正式版标签会触发发布。Rust、安装脚本和兼容版测试全部通过且版本号与标签一致后，GitHub Actions 会上传独立安装文件和 SHA256SUMS，标记为 Latest。未填写发布说明时由 GitHub 自动生成。普通分支推送、拉取请求和手动运行测试都不会发布。
 
 ## 许可证
 

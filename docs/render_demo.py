@@ -1,27 +1,17 @@
-"""Run from the repository root with PYTHONPATH=. python3 docs/render_demo.py.
-
-Requires Pillow and DejaVu Sans Mono. Only synthetic counters reach the UI.
-"""
-from math import sin
-from types import SimpleNamespace
-from unittest.mock import patch
+"""Render synthetic terminal cells produced by the Rust UI via build-demo.sh."""
+import json
+import sys
+from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont
-import usernload as app
 
-names = {0: "root", 1001: "alice", 1002: "bob"}
-args = SimpleNamespace(interface="eth0", uid_min=1000, sort="user", order="asc",
-                       smooth=1, scale="shared", ascii=False, history=60, hold=15,
-                       rx_max=0, tx_max=0, highlight=False, bits=False, interval=1)
+BOLD, SELECT = 8, 16
 font = ImageFont.truetype("DejaVuSansMono.ttf", 16)
 bold = ImageFont.truetype("DejaVuSansMono-Bold.ttf", 16)
 colors = ["#d6e1ef", "#60e3c0", "#89baff", "#efc17c"]
 
 
 class Screen:
-    def getmaxyx(self):
-        return 23, 116
-
     def erase(self):
         self.image = Image.new("RGB", (1192, 588), "#0e1726")
         self.canvas = ImageDraw.Draw(self.image)
@@ -31,53 +21,39 @@ class Screen:
         self.canvas.text((97, 14), "usernload   /   simulated traffic", font=bold, fill=colors[0])
         self.canvas.text((1168, 23), self.caption, font=bold, fill=colors[1], anchor="rm")
 
-    def addnstr(self, y, x, text, limit, style):
-        fg = colors[style & 3]
-        px, py = 16+x*10, 63+y*22
-        if text.startswith(("| ", "+-")):
-            self.canvas.rectangle((px, py, px+10*len(text)-1, py+21), fill="#1c2a40")
-        if style & app.curses.A_REVERSE:
-            self.canvas.rectangle((px, py, px+10*min(limit,len(text))-1, py+21), fill="#334966")
-        for j, char in enumerate(text[:limit]):
-            left = px+j*10
-            if char in "▁▂▃▄▅▆▇█":
-                height = round((ord(char)-0x2580)*2.5)
-                self.canvas.rectangle((left, py+20-height, left+8, py+19), fill=fg)
-            elif char != " ":
-                self.canvas.text((left, py), char, font=bold if style & app.curses.A_BOLD else font, fill=fg)
-
-    def refresh(self):
-        pass
+    def draw(self, grid):
+        self.erase()
+        for y, row in enumerate(grid):
+            for x, (char, style) in enumerate(row):
+                px, py = 16 + x * 10, 63 + y * 22
+                fg = colors[style & 3]
+                if self.help_open and 3 <= y < 20 and 21 <= x < 95:
+                    self.canvas.rectangle((px, py, px+9, py+21), fill="#1c2a40")
+                if style & SELECT:
+                    self.canvas.rectangle((px, py, px+9, py+21), fill="#334966")
+                if char in "▀▄█" and style & BOLD:
+                    top = py + (11 if char == "▄" else 0)
+                    bottom = py + (10 if char == "▀" else 21)
+                    self.canvas.rectangle((px, top, px+9, bottom), fill=fg)
+                elif char in "▁▂▃▄▅▆▇█":
+                    height = round((ord(char)-0x2580)*2.5)
+                    self.canvas.rectangle((px, py+20-height, px+8, py+19), fill=fg)
+                elif char != " ":
+                    self.canvas.text((px, py), char, font=bold if style & BOLD else font, fill=fg)
 
 
 def render():
-    screen, cursor = Screen(), app.Cursor()
-    monitor = app.Monitor(args)
-    frames, counters = [], {}
-    for t in range(60):
-        for j, uid in enumerate(names):
-            count = (2, 11, 4)[j]
-            for k in range(count):
-                key = (uid, str(k), f"192.0.2.1:{51000+100*j+k}", f"203.0.113.{1+k}:443")
-                monitor.processes[key] = f"{2200+j}/worker"
-                rx, tx = counters.get(key, (0, 0))
-                down = (5, 70, 28)[j]*(1+.41*sin(t*.55+j*2)+.17*sin(t*1.3))
-                up = (130, 4, 35)[j]*(1+.46*sin(t*.71-j*2))
-                counters[key] = (rx+int(down*1e6*(k+1)*2/(count*(count+1))), tx+int(up*1e6*(count-k)*2/(count*(count+1))))
-        nic = tuple(int(sum(pair[i] for pair in counters.values())*1.04) for i in range(2))
-        monitor.active.update(t, counters.copy(), nic)
-        monitor.samples += 1
-        if t < 30:
-            continue
-        cursor.uid = 1001 if 37 <= t < 48 else None
-        cursor.detail = 40 <= t < 48
-        args.bits = 48 <= t < 54
-        help_open = t >= 54
-        screen.caption = ("Per-user MIN / MAX / TOTAL" if t < 37 else "Down   Select alice" if t < 40
-                          else "Enter   Inspect connections" if t < 48 else "b   Switch to bits/s"
-                          if t < 54 else "?   Keyboard shortcuts")
-        with patch("usernload.time.strftime", return_value=f"12:00:{t:02}"):
-            app.draw(screen, monitor, [0, 0], cursor, False, help_open)
+    screen = Screen()
+    frames = []
+    for t, grid in enumerate(json.loads(Path(sys.argv[1]).read_text()), 30):
+        screen.help_open = t >= 60
+        screen.caption = ("NIC history and TCP shares" if t < 37 else
+                          "/   Filter by name or UID" if t < 42 else
+                          "Enter   Apply filter" if t < 45 else
+                          "Enter   RTT and retransmissions" if t < 54 else
+                          "b   Switch to bits/s" if t < 60 else
+                          "?   Keyboard shortcuts" if t < 66 else "Tab   Mouse and preferences")
+        screen.draw(grid)
         if not frames:
             palette = screen.image.quantize(colors=64)
         frame = screen.image.quantize(palette=palette, dither=0)
@@ -93,9 +69,4 @@ def render():
 
 
 if __name__ == "__main__":
-    with patch.object(app, "interfaces", return_value={"eth0": set(), "lo": set()}), \
-         patch.object(app, "username", side_effect=names.get), \
-         patch.object(app.socket, "gethostname", return_value="demo"), \
-         patch.object(app.curses, "has_colors", return_value=True), \
-         patch.object(app.curses, "color_pair", side_effect=lambda n: n):
-        render()
+    render()
