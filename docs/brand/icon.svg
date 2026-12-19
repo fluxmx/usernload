@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 176 176" width="176" height="176" role="img" aria-labelledby="title">
+  <title id="title">usernload</title>
+  <defs>
+    <linearGradient id="traffic" gradientUnits="userSpaceOnUse" x1="137" y1="44" x2="113" y2="77">
+      <stop stop-color="#14b6f6"/>
+      <stop offset="1" stop-color="#35f3ba"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="174" height="174" rx="39" fill="#071c30" stroke="#223e55" stroke-width="2"/>
+  <path fill="url(#traffic)" d="M26 47a11 11 0 0 1 22 0v65a22 22 0 0 0 22 22h34a22 22 0 0 0 22-22V51h-10q-4 0-1-4l19-22q3-3.5 6 0l19 22q3 4-1 4h-10v61a44 44 0 0 1-44 44H70a44 44 0 0 1-44-44Z"/>
+  <circle cx="79" cy="69" r="19" fill="#35f3ba"/>
+  <g fill="#14b6f6">
+    <rect x="86" y="101" width="14" height="27" rx="4"/>
+    <path d="M106 92q0-4 4-4h6q4 0 4 4v20q0 10-9 15-5 2-5-3Z"/>
+  </g>
+</svg>

@@ -1,11 +1,19 @@
-# usernload
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/brand/logo-light.svg">
+    <img src="docs/brand/logo-light.svg" alt="usernload" width="440">
+  </picture>
+</h1>
 
-[![GitHub Release](https://img.shields.io/github/v/release/fluxmx/usernload?color=0969da)](https://github.com/fluxmx/usernload/releases/latest)
-[![License MIT](https://img.shields.io/badge/license-MIT-238636)](LICENSE)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776AB)](pyproject.toml)
-[![Linux tests](https://github.com/fluxmx/usernload/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/fluxmx/usernload/actions/workflows/tests.yml)
+<p align="center">
+  <a href="https://github.com/fluxmx/usernload/releases/latest"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/fluxmx/usernload?color=0969da"></a>
+  <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/license-MIT-238636"></a>
+  <a href="pyproject.toml"><img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-3776AB"></a>
+  <a href="https://github.com/fluxmx/usernload/actions/workflows/tests.yml"><img alt="Linux tests" src="https://github.com/fluxmx/usernload/actions/workflows/tests.yml/badge.svg?branch=main"></a>
+</p>
 
-English · [简体中文](README.zh-CN.md)
+<p align="center">English · <a href="README.zh-CN.md">简体中文</a></p>
 
 See which Linux users are sending and receiving TCP traffic. Follow each user's live history, switch interfaces, and inspect individual connections from the terminal. The monitor keeps samples in memory and discards them on exit.
 

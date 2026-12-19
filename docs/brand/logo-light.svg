@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 176" width="864" height="176" role="img" aria-labelledby="title">
+  <title id="title">usernload</title>
+  <defs>
+    <linearGradient id="traffic" gradientUnits="userSpaceOnUse" x1="137" y1="44" x2="113" y2="77">
+      <stop stop-color="#14b6f6"/>
+      <stop offset="1" stop-color="#35f3ba"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="174" height="174" rx="39" fill="#071c30" stroke="#223e55" stroke-width="2"/>
+  <path fill="url(#traffic)" d="M26 47a11 11 0 0 1 22 0v65a22 22 0 0 0 22 22h34a22 22 0 0 0 22-22V51h-10q-4 0-1-4l19-22q3-3.5 6 0l19 22q3 4-1 4h-10v61a44 44 0 0 1-44 44H70a44 44 0 0 1-44-44Z"/>
+  <circle cx="79" cy="69" r="19" fill="#35f3ba"/>
+  <g fill="#14b6f6">
+    <rect x="86" y="101" width="14" height="27" rx="4"/>
+    <path d="M106 92q0-4 4-4h6q4 0 4 4v20q0 10-9 15-5 2-5-3Z"/>
+  </g>
+  <g transform="translate(200 35)" fill-rule="evenodd">
+    <g fill="#0c2136">
+      <path d="M0 28h23v44q0 15 13 15 15 0 15-18V28h23v76H52v-9q-8 11-24 11Q0 106 0 74Z"/>
+      <path transform="translate(80)" d="M2 93l12-14q10 9 23 9 9 0 9-5 0-4-14-7Q5 70 5 51 5 26 36 26q18 0 31 11L55 52q-10-8-20-8-8 0-8 5 0 4 14 7 27 6 27 25 0 25-32 25-21 0-34-13Z"/>
+      <path transform="translate(153)" d="M77 73H23q3 14 19 14 12 0 19-9l14 12q-12 16-34 16Q0 106 0 66 0 49 11 37 22 26 39 26q18 0 28 11 12 13 10 36ZM23 58h32q-2-13-16-13T23 58Z"/>
+      <path transform="translate(239)" d="M0 28h22v13q8-16 26-14v23q-25-3-25 24v30H0Z"/>
+    </g>
+    <g fill="#007e77">
+      <path transform="translate(296)" d="M0 28h22v9q8-11 24-11 28 0 28 32v46H51V60q0-15-13-15-15 0-15 18v41H0Z"/>
+      <path d="M383 0h23v104h-23Z"/>
+      <path transform="translate(415)" d="M41 26a41 40 0 1 1 0 80 41 40 0 1 1 0-80Zm0 20a18 20 0 1 0 0 40 18 20 0 1 0 0-40Z"/>
+      <path transform="translate(501)" d="M3 41q13-15 36-15 34 0 34 33v45H51v-8q-8 10-24 10Q0 106 0 82q0-25 35-25h15q0-12-14-12-12 0-21 9Zm47 31H37q-15 0-15 9 0 8 11 8 17 0 17-17Z"/>
+      <path transform="translate(582)" d="M58 0h23v104H59v-9q-8 11-24 11Q20 106 10 95T0 66q0-18 10-29t25-11q15 0 23 10ZM41 46a18 20 0 1 0 0 40 18 20 0 1 0 0-40Z"/>
+    </g>
+  </g>
+</svg>
