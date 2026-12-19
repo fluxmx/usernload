@@ -13,7 +13,7 @@ colors = ["#d6e1ef", "#60e3c0", "#89baff", "#efc17c"]
 
 class Screen:
     def erase(self):
-        self.image = Image.new("RGB", (1192, 588), "#0e1726")
+        self.image = Image.new("RGB", (1192, 654), "#0e1726")
         self.canvas = ImageDraw.Draw(self.image)
         self.canvas.rectangle((0, 0, 1192, 47), fill="#1c2a40")
         for i, color in enumerate(["#ff807a", "#f6c46a", "#64d6a5"]):
@@ -27,7 +27,7 @@ class Screen:
             for x, (char, style) in enumerate(row):
                 px, py = 16 + x * 10, 63 + y * 22
                 fg = colors[style & 3]
-                if self.help_open and 3 <= y < 20 and 21 <= x < 95:
+                if self.help_open and 4 <= y < 21 and 21 <= x < 95:
                     self.canvas.rectangle((px, py, px+9, py+21), fill="#1c2a40")
                 if style & SELECT:
                     self.canvas.rectangle((px, py, px+9, py+21), fill="#334966")
@@ -46,13 +46,14 @@ def render():
     screen = Screen()
     frames = []
     for t, grid in enumerate(json.loads(Path(sys.argv[1]).read_text()), 30):
-        screen.help_open = t >= 60
-        screen.caption = ("NIC history and TCP shares" if t < 37 else
+        screen.help_open = 60 <= t < 72
+        screen.caption = ("NFS traffic and group shares" if t < 37 else
                           "/   Filter by name or UID" if t < 42 else
                           "Enter   Apply filter" if t < 45 else
                           "Enter   RTT and retransmissions" if t < 54 else
                           "b   Switch to bits/s" if t < 60 else
-                          "?   Keyboard shortcuts" if t < 66 else "Tab   Mouse and preferences")
+                          "?   Keyboard shortcuts" if t < 66 else "Tab   Mouse and preferences"
+                          if t < 72 else "Enter   NFS servers")
         screen.draw(grid)
         if not frames:
             palette = screen.image.quantize(colors=64)

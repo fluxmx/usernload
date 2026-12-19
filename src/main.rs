@@ -1,6 +1,7 @@
 mod config;
 mod model;
 mod net;
+mod nfs;
 mod ui;
 use clap::{Parser, ValueEnum};
 use model::Monitor;
@@ -97,6 +98,9 @@ struct Args {
     /// Put active users first within each group
     #[arg(long)]
     active_first: bool,
+    /// Leave NFS connections under their original UID
+    #[arg(long)]
+    no_nfs: bool,
     /// Disable terminal mouse capture
     #[arg(long)]
     no_mouse: bool,

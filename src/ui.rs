@@ -38,7 +38,7 @@ const SHORTCUTS: [[&str; 4]; 9] = [
 ];
 use crate::{
     clock,
-    model::{self, Monitor, Stats, TOTAL},
+    model::{self, Monitor, RowId, Stats, NFS, TOTAL},
     speed, Args, Order, Scale, Sort,
 };
 use crossterm::{
@@ -180,9 +180,9 @@ fn help(s: &mut Screen, ascii: bool, advanced: bool) {
         ["Click", "Sort column", "Click", "Select row"],
         ["Click again", "Open details", "Right", "Back (mouse)"],
         ["Wheel", "Move / scroll", "a", "Only active users"],
-        ["RX / TX", "NIC history", "%", "TCP traffic share"],
+        ["RX / TX", "NIC history", "%", "Group traffic share"],
         ["RTT", "Round trip (ms)", "RETX", "Retransmitted %"],
-        ["--no-mouse", "Disable mouse", "", ""],
+        ["--no-mouse", "Disable mouse", "e", "NFS server / socket"],
         ["--no-config", "Skip settings", "", ""],
     ];
     let shortcuts = if advanced { &more } else { &SHORTCUTS };
@@ -236,7 +236,7 @@ fn stats(s: &mut Screen, mut y: usize, rows: &[(&str, Option<&Stats>)], a: &Args
 }
 #[derive(Default)]
 struct State {
-    uid: Option<u32>,
+    uid: Option<RowId>,
     detail: bool,
     scroll: usize,
     offset: [usize; 2],
@@ -247,8 +247,9 @@ struct State {
     editing: bool,
     active: bool,
     latency: bool,
+    nfs_sockets: bool,
     notice: Option<(Instant, String)>,
-    hits: Vec<(usize, usize, usize, u32)>,
+    hits: Vec<(usize, usize, usize, RowId)>,
     advanced: bool,
 }
 impl State {
@@ -284,19 +285,25 @@ impl State {
                 self.advanced = !self.advanced;
             }
             if k == Esc {
-                self.help = false
+                self.help = false;
+                if !self.detail {
+                    self.uid = None;
+                }
             }
             return true;
         }
         let groups = m.active().groups(a, &self.query, self.active);
-        let ids: Vec<u32> = groups.iter().flatten().copied().collect();
+        let ids: Vec<RowId> = groups.iter().flatten().copied().collect();
         let pos = ids.iter().position(|&id| Some(id) == self.uid);
         match k {
             Esc => {
                 if self.detail {
-                    self.detail = false
+                    self.detail = false;
+                    self.uid = None;
+                    self.scroll = 0;
                 } else if self.active || !self.query.is_empty() {
                     self.query.clear();
+                    self.uid = None;
                     self.active = false;
                     self.offset = [0; 2]
                 } else if self.uid.take().is_none() {
@@ -365,6 +372,10 @@ impl State {
                     Err(e) => format!("Save failed: {e}"),
                 };
                 self.notice = Some((Instant::now(), msg))
+            }
+            Char('e') if self.uid == Some(NFS) && self.detail => {
+                self.nfs_sockets = !self.nfs_sockets;
+                self.scroll = 0;
             }
             Char('t') => self.hide_stats = !self.hide_stats,
             Char('h') => a.highlight = !a.highlight,
@@ -493,10 +504,15 @@ impl State {
         let v = m.active();
         let uid = self.uid.unwrap();
         let row = v.rows.get(&uid);
-        let name = row
-            .map(|r| r.name.clone())
-            .unwrap_or_else(|| model::username(uid));
-        let mut entries: Vec<_> = v.links.iter().filter(|(k, _)| k.uid == uid).collect();
+        let name = if uid == NFS {
+            "NFS".to_owned()
+        } else {
+            let name = row
+                .map(|r| r.name.clone())
+                .unwrap_or_else(|| model::username(uid as u32));
+            format!("{name}   UID {uid}")
+        };
+        let mut entries: Vec<_> = v.links.iter().filter(|(k, _)| v.owner(k) == uid).collect();
         entries.sort_by(|(k1, b1), (k2, b2)| {
             (b2[0] + b2[1]).total_cmp(&(b1[0] + b1[1])).then(k1.cmp(k2))
         });
@@ -504,10 +520,7 @@ impl State {
         s.put(
             1,
             1,
-            format!(
-                "{name}   UID {uid}   |   {count} TCP   |   m: {}",
-                a.scale.label()
-            ),
+            format!("{name}   |   {count} TCP   |   m: {}", a.scale.label()),
             3 | BOLD,
         );
         for (i, d) in DIR.iter().enumerate() {
@@ -528,10 +541,62 @@ impl State {
         let extra = if self.hide_stats {
             0
         } else {
-            stats(s, 4, &[("USER", row.map(|r| &r.stats))], a);
+            stats(
+                s,
+                4,
+                &[(
+                    if uid == NFS { "NFS" } else { "USER" },
+                    row.map(|r| &r.stats),
+                )],
+                a,
+            );
             3
         };
         let slots = h - 7 - extra;
+        if uid == NFS && !self.nfs_sockets {
+            let servers = v.nfs_rates();
+            let n = servers.len();
+            self.scroll = self.scroll.min(n.saturating_sub(slots));
+            let range = if n == 0 {
+                "no active connections".to_string()
+            } else {
+                format!("{}-{} / {n}", self.scroll + 1, (self.scroll + slots).min(n))
+            };
+            s.put(
+                4 + extra,
+                1,
+                format!(
+                    "{:-<width$}",
+                    format!("NFS servers   {range}  "),
+                    width = w - 3
+                ),
+                3,
+            );
+            let y = 5 + extra;
+            s.put(y, 1, "SERVER:PORT", BOLD);
+            s.put(y, w - 34, " CONN", BOLD);
+            s.put(y, w - 27, "        DOWN", 1 | BOLD);
+            s.put(y, w - 14, "          UP", 2 | BOLD);
+            for (i, (ep, rates, count)) in servers.iter().skip(self.scroll).take(slots).enumerate()
+            {
+                let y = y + 1 + i;
+                let mut label = ep.to_string();
+                if label.len() > w - 36 {
+                    label = format!("{}...{}", &label[..10], &label[label.len() - (w - 49)..]);
+                }
+                s.put(y, 1, label, 0);
+                s.put(y, w - 34, format!("{count:>5}"), 0);
+                s.put(y, w - 27, format!("{:>12}", speed(rates[0], a.bits)), 1);
+                s.put(y, w - 14, format!("{:>12}", speed(rates[1], a.bits)), 2);
+            }
+            s.put(
+                h - 1,
+                1,
+                "Esc back  e sockets  j/k scroll  b units  ? help  q quit",
+                3,
+            );
+            return;
+        }
         self.scroll = self.scroll.min(count.saturating_sub(slots));
         let label = if count > 0 {
             format!(
@@ -629,7 +694,9 @@ impl State {
         s.put(
             h - 1,
             1,
-            if !both {
+            if uid == NFS {
+                "Esc back  e servers  j/k scroll  l rates/RTT  ? help  q quit"
+            } else if !both {
                 "Esc back  j/k scroll  l rates/RTT  b units  ? help  q quit"
             } else if w >= 74 {
                 "Esc/Enter back  j/k scroll  < > NIC  b units  t stats  ? help  q quit"
@@ -653,7 +720,7 @@ impl State {
             .into_iter()
             .enumerate()
         {
-            self.hits.push((3, start, end, i as u32));
+            self.hits.push((3, start, end, i as RowId));
         }
         if shares {
             s.put(3, cx + 6, "  DOWN%", 1 | BOLD);
@@ -772,10 +839,10 @@ impl State {
         }
         let my_uid = unsafe { libc::getuid() };
         let selected = self.uid;
-        let row = |s: &mut Screen, y: usize, uid: u32| {
+        let row = |s: &mut Screen, y: usize, uid: RowId| {
             let total = uid == TOTAL;
             let r = if total { &v.total } else { &v.rows[&uid] };
-            let mine = a.highlight && uid == my_uid;
+            let mine = a.highlight && uid == RowId::from(my_uid);
             let style = if total {
                 BOLD
             } else if selected == Some(uid) {
@@ -798,9 +865,10 @@ impl State {
             s.put(y, cx, format!("{:>5}", r.count), style);
             for (i, d) in DIR.iter().enumerate() {
                 let color = style | (i as u8 + 1);
-                if shares {
-                    let amount = if v.total.rate[i] > 0. {
-                        format!("{:.1}%", 100. * r.rate[i] / v.total.rate[i])
+                if shares && !total {
+                    let denominator = v.group_rates[r.group][i];
+                    let amount = if denominator > 0. {
+                        format!("{:.1}%", 100. * r.rate[i] / denominator)
                     } else {
                         "-".into()
                     };
@@ -819,11 +887,9 @@ impl State {
                 }
             }
         };
-        let focus = if self.uid.is_some_and(|id| groups[0].contains(&id)) {
-            0
-        } else {
-            1
-        };
+        let focus = self
+            .uid
+            .and_then(|uid| groups.iter().position(|g| g.contains(&uid)));
         let extra = if !self.hide_stats && h >= 14 + 2 * stride {
             stats(
                 s,
@@ -852,7 +918,7 @@ impl State {
             *start = (*start).min(group.len().saturating_sub(slots));
             let mut title = format!(
                 "{}{}  {}",
-                if focus == idx { "> " } else { "  " },
+                if focus == Some(idx) { "> " } else { "  " },
                 ["SYSTEM", "USERS"][idx],
                 group.len()
             );
@@ -864,7 +930,7 @@ impl State {
                 y,
                 1,
                 format!("{:-<n$}", title + "  ", n = w - 3),
-                if focus == idx { 3 } else { 0 },
+                if focus == Some(idx) { 3 } else { 0 },
             );
             if show {
                 for (i, d) in DIR.iter().enumerate() {

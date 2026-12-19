@@ -1,6 +1,6 @@
 [package]
 name = "usernload"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2021"
 license-file = "LICENSE"
 description = "Live per-user TCP throughput for Linux"

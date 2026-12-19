@@ -35,10 +35,10 @@ This runs the latest published installer. Starting with v2.0.0, it installs a na
 curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.sh | bash
 ```
 
-To pin a release, use its tag in the URL. For example, to install v2.0.0:
+To pin a release, use its tag in the URL. For example, to install v2.0.1:
 
 ```sh
-curl -fsSL https://github.com/fluxmx/usernload/releases/download/v2.0.0/install.sh | bash
+curl -fsSL https://github.com/fluxmx/usernload/releases/download/v2.0.1/install.sh | bash
 ```
 
 The Rust release installer selects `usernload-linux-x86_64` or `usernload-linux-aarch64` using `uname -m` and verifies SHA256 before installing.
@@ -72,13 +72,21 @@ Group headers sum rates for all matching users, including rows outside the scree
 
 ## Reading the live display
 
-The top line of rates shows RX and TX history from 72 columns onward. **DOWN%** and **UP%** divide each user's TCP rates by the corresponding TCP total, even while filtering. A dash indicates an unavailable value. Shares appear from 88 columns when there is room alongside the statistics. Use **t** to free space.
+The top line of rates shows RX and TX history from 72 columns onward. **DOWN%** and **UP%** use separate download and upload totals for SYSTEM and USERS on the current interface. Filtering and scrolling leave these denominators unchanged. TOTAL TCP counts all sockets once and has no group percentage. A dash indicates an unavailable value. Shares appear from 88 columns when there is room alongside the statistics. Use **t** to free space.
 
 Details show smoothed TCP round-trip time in milliseconds and **RETX%**, the fraction of bytes sent on that connection that were retransmitted over its lifetime. This is not a packet loss measurement. Below 106 columns press **l** to switch between rates and these measurements. The sampler runs in the background and refreshes process names at most once every five seconds in details.
 
 Click a column header to sort, then click it again to reverse. Click a row to select it and click again for details. Right-click to return. Scroll the wheel to move through users or connections. Start with `--no-mouse` to leave mouse handling to the terminal.
 
 Press **W** to save sorting, active-first ordering, units, highlighting, graph scale and interval in `$XDG_CONFIG_HOME/usernload/preferences.json` (default `~/.config/usernload/preferences.json`). Only interactive sessions load these settings. Explicit options take precedence. Use `--no-config` to ignore them. No connection or traffic data is saved.
+
+### NFS and selection
+
+At startup and every 30 samples, usernload reads `/proc/self/mountinfo` and, when available, `/proc/fs/nfsfs/servers`. UID 0 TCP sockets matching mounted NFS server addresses and ports appear in **SYSTEM → NFS**. Multiple mounts can share a socket. Select NFS and press **Enter** for totals per server endpoint, then **e** to switch between servers and individual sockets. Use `--no-nfs` for the original UID grouping.
+
+This is an endpoint-based estimate. It cannot distinguish an unrelated root connection to the same service or identify the user behind a shared mount. Unrecognized connections stay under their original UID.
+
+**USER ↑** indicates ascending name order. **r** reverses it. **>** marks the group of the selected row only. **Esc** clears selection when leaving details. **Enter** returns with the selection intact.
 
 ## Keyboard controls
 
@@ -102,7 +110,7 @@ Press **W** to save sorting, active-first ordering, units, highlighting, graph s
 | m / g | Cycle graph scales or recalculate limits from retained history |
 | [ / ] | Halve or double the sampling interval (0.25–60 seconds) |
 | Space | Pause or resume sampling |
-| Esc | Leave details, clear filters, clear selection, then quit |
+| Esc | Leave details and deselect, clear filters and selection, or quit an unselected overview |
 | q | Quit immediately |
 
 **SYSTEM** stays above **USERS**. Each group sorts independently, initially by name. Root, nobody and UIDs below `UID_MIN` in `/etc/login.defs` go into SYSTEM. The fallback is 1000. Override it with `--uid-min`. Disconnected rows stay visible for 15 seconds by default. Use `--hold 0` to remove them immediately.
@@ -117,7 +125,7 @@ Each column represents one sample, newest on the right. A space means no sample,
 | `auto` | Follow changes over time for each user on an independent linear scale |
 | `log` | See small and large flows together using log(1 + bytes/s) within each group |
 
-Each interface tracks upload and download separately. In shared and log modes, SYSTEM, USERS and TOTAL TCP have independent limits. Heavy NFS traffic attributed to root therefore leaves the USERS scale unchanged. Compare numbers across groups.
+Each interface tracks upload and download separately. In shared and log modes, SYSTEM, USERS and TOTAL TCP have independent limits. Heavy NFS traffic in SYSTEM therefore leaves the USERS scale unchanged. Compare numbers across groups.
 
 Automatic limits rise in 1, 2, 5 steps per decade and stay high until you press **g**. Fixed limits from `--rx-max` and `--tx-max` always use bytes/s, even in bits mode. Values above the limit fill the bar.
 
@@ -134,7 +142,7 @@ Every user row aggregates TCP sockets by UID. At 150 columns or more, each row i
 
 **TOTAL TCP** sums changes in byte counters for established sockets. The overview reads TCP counters directly from Linux via SOCK_DIAG. If a dump fails, the monitor switches to `ss` for the rest of the session. The detail view uses `ss -p` for process names. Rates use elapsed monotonic time. Newly observed connections contribute their first visible counters. Short-lived sockets and the last bytes before a connection closes can escape sampling. UDP and QUIC are outside this view. Use these estimates for troubleshooting, not billing.
 
-Socket ownership may differ from the account that initiated a job. A shared proxy may own the connections, and kernel NFS traffic can appear under root. Local destinations are excluded by default except on loopback. Interface filtering uses local socket addresses, so VPNs, policy routing and asymmetric routes can produce differences from interface counters.
+Socket ownership may differ from the account that initiated a job. A shared proxy may own the connections, and kernel NFS traffic can appear under root when detection is unavailable or disabled. Local destinations are excluded by default except on loopback. Interface filtering uses local socket addresses, so VPNs, policy routing and asymmetric routes can produce differences from interface counters.
 
 ## Development
 
@@ -144,16 +152,16 @@ To regenerate the animation, install Cargo, Python 3, Pillow and DejaVu Sans Mon
 
 ### Publishing a stable release
 
-Update the package version in `Cargo.toml` and refresh `Cargo.lock`. Optionally write `docs/releases/vX.Y.Z.md`. Commit the changes and push one new tag for the release. For example, for version 2.0.1:
+Update the package version in `Cargo.toml` and refresh `Cargo.lock`. Optionally write `docs/releases/vX.Y.Z.md`. Commit the changes and push one new tag for the release. For example, for version 2.0.2:
 
 ```sh
-git tag -a v2.0.1 -m "usernload v2.0.1"
-git push origin refs/tags/v2.0.1
+git tag -a v2.0.2 -m "usernload v2.0.2"
+git push origin refs/tags/v2.0.2
 ```
 
 Updating an existing stable tag can synchronize its release notes when the latest commit leaves Rust sources, dependencies, installer and demo unchanged. Published assets stay in place.
 
-Only a new stable tag such as `v2.0.1` triggers publication. All tests must pass and the version must match the tag. GitHub Actions publishes the standalone files and SHA256SUMS, marks the release as Latest and generates release notes if the Markdown file is absent. Branch pushes, pull requests and manual test runs cannot publish.
+Only a new stable tag such as `v2.0.2` triggers publication. All tests must pass and the version must match the tag. GitHub Actions publishes the standalone files and SHA256SUMS, marks the release as Latest and generates release notes if the Markdown file is absent. Branch pushes, pull requests and manual test runs cannot publish.
 
 ## License
 

@@ -35,10 +35,10 @@ Linux 预编译文件支持 x86-64 和 ARM64，无需安装 Python 或 Rust。�
 curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.sh | bash
 ```
 
-可以直接用带版本号的链接固定安装版本。例如安装 v2.0.0：
+可以直接用带版本号的链接固定安装版本。例如安装 v2.0.1：
 
 ```sh
-curl -fsSL https://github.com/fluxmx/usernload/releases/download/v2.0.0/install.sh | bash
+curl -fsSL https://github.com/fluxmx/usernload/releases/download/v2.0.1/install.sh | bash
 ```
 
 Rust 版发布后，安装脚本会根据 `uname -m` 选择 `usernload-linux-x86_64` 或 `usernload-linux-aarch64`，校验 SHA256 后安装。
@@ -79,13 +79,21 @@ curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.
 
 ## 实时界面
 
-终端达到 72 列时，顶部会显示网卡 RX 和 TX 曲线。**DOWN%** 和 **UP%** 分别表示该用户在当前视图 TCP 总下载和总上传中的占比，筛选时分母保持不变。数据不可用时显示短横线。占比需要至少 88 列，统计表占用空间过多时可按 **t** 收起。
+终端达到 72 列时，顶部会显示网卡 RX 和 TX 曲线。**DOWN%** 和 **UP%** 按当前网卡的 SYSTEM 和 USERS 两组分别计算，分母是本组各自的下载、上传总速率。筛选和滚动不会改变分母。TOTAL TCP 不显示组内百分比，每条连接只计一次。数据不可用时显示短横线。占比需要至少 88 列，统计表占用空间过多时可按 **t** 收起。
 
 详情页的 **RTT ms** 是平滑后的 TCP 往返时间，**RETX%** 是连接建立以来重传字节数占发送字节数的百分比，不能直接当作丢包率。终端不足 106 列时，按小写 **l** 在速率和这两项指标之间切换。采集在后台执行，详情页每 5 秒最多刷新一次进程名。
 
 单击列名排序，再次单击反转方向。单击用户行选中，再次单击进入详情，右键返回。滚轮可切换用户或滚动连接列表。使用 `--no-mouse` 可让终端自行处理鼠标。
 
 按大写 **W** 保存排序、活跃优先、速率单位、高亮、曲线刻度和采样间隔。配置文件位于 `$XDG_CONFIG_HOME/usernload/preferences.json`，默认是 `~/.config/usernload/preferences.json`。只有交互模式读取配置，命令行参数优先。可用 `--no-config` 忽略配置。配置中不保存连接和流量数据。
+
+### NFS 和选中状态
+
+启动时及之后每 30 次采样，程序读取 `/proc/self/mountinfo` 和可用的 `/proc/fs/nfsfs/servers`。UID 0 的 TCP 连接如果匹配已挂载的 NFS 服务器地址及端口，就单独列在 **SYSTEM → NFS** 下。多个挂载点共用同一条连接时只计一次。选中 NFS 后按 **Enter** 查看各服务器端点的速率，按 **e** 切换到连接明细。使用 `--no-nfs` 可恢复按原 UID 统计。
+
+这种分类依据端点估算，无法排除 root 访问相同服务的其他连接，也无法区分共用挂载的具体用户。未识别的连接保留在原 UID 下。
+
+**USER ↑** 表示按用户名升序排列，按 **r** 反转。**>** 只标记当前选中行所属分组。按 **Esc** 返回概览会取消选中，按 **Enter** 返回则保留选中。
 
 ## 快捷键和分组
 
@@ -111,7 +119,7 @@ curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.
 | 空格 | 暂停或恢复 |
 | [ / ] | 减半或加倍采样间隔 |
 | Enter | 查看选中用户详情，再按返回 |
-| Esc | 返回概览、清除筛选、取消选中、退出 |
+| Esc | 从详情返回并取消选中，在概览中清除筛选和选中，无选择时退出 |
 | q | 直接退出 |
 
 ## 用户详情
@@ -134,7 +142,7 @@ SYSTEM 固定在 USERS 上方，各自排序和滚动。root、nobody 及低于 
 | `auto` | 每位用户的上下行各自使用独立线性刻度 | 查看单个用户的变化 |
 | `log` | SYSTEM 和 USERS 各自在分区内共享对数刻度，按 log(1 + 字节/秒) 映射 | 大流量和小流量同时可见，柱高比例不等于速率比例 |
 
-在 `shared` 和 `log` 下，每张网卡的 SYSTEM、USERS、TOTAL TCP 各自维护独立的下载和上传刻度。归到 root 的 NFS 流量仍计入 TOTAL TCP，但不会压低 USERS 的曲线。跨分区比较请看速率数字。按 `g` 重算、切换网卡及查看详情时均沿用该规则。`auto` 仍按用户独立定标。
+在 `shared` 和 `log` 下，每张网卡的 SYSTEM、USERS、TOTAL TCP 各自维护独立的下载和上传刻度。SYSTEM 中的 NFS 流量仍计入 TOTAL TCP，但不会压低 USERS 的曲线。跨分区比较请看速率数字。按 `g` 重算、切换网卡及查看详情时均沿用该规则。`auto` 仍按用户独立定标。
 
 自动上限按 1、2、5 倍十进制档位提高，峰值移出窗口时保持不变。按 `g` 可根据当前网卡保留的历史重新定标。显式指定的 `--rx-max` 或 `--tx-max` 优先于自动刻度，超过上限按满格显示。
 
@@ -156,7 +164,7 @@ SYSTEM 和 USERS 的每个用户行都按套接字 UID 汇总 TCP 流量，当�
 
 - NIC 读取 /sys/class/net 的 RX/TX，包括 UDP 和协议开销。默认汇总非 lo 接口，桥、隧道和虚拟设备可能重复计数。指定接口看单网卡。
 - TOTAL TCP 按已建立 TCP 连接计算相邻采样的字节差，使用单调时钟。概览通过 Linux SOCK_DIAG 直接读取计数器。读取失败时，本次运行后续改用 `ss`。详情页使用 `ss -p` 获取进程名。默认排除本机目标，避免本地代理两次计数。指定 lo 自动包含本机连接。按网卡过滤依据源地址，策略路由、VPN、跨接口回包可能与实际出口不同。
-- 套接字 UID 不一定是发起任务的账号。共享代理会归到代理进程账号，内核 NFS 连接可能归到 root。不能由此拆分用户各自的 NFS 读写。
+- 套接字 UID 不一定是发起任务的账号。共享代理会归到代理进程账号，未识别或关闭分类的内核 NFS 连接可能归到 root。不能由此拆分用户各自的 NFS 读写。
 - 短连接、采样间隔内关闭的连接、不可见连接、UDP/QUIC 可能漏计。系统省略 uid:0 时按 UID 0 处理。新连接计入首次观测到的累计字节。适用于观察趋势，不适合计费。
 
 ## 开发与测试
@@ -167,11 +175,11 @@ SYSTEM 和 USERS 的每个用户行都按套接字 UID 汇总 TCP 流量，当�
 
 ### 发布正式版
 
-更新 `Cargo.toml` 中的版本并同步 `Cargo.lock`。可选填 `docs/releases/vX.Y.Z.md`。在已提交的版本上创建并推送一个新标签，例如 2.0.1。
+更新 `Cargo.toml` 中的版本并同步 `Cargo.lock`。可选填 `docs/releases/vX.Y.Z.md`。在已提交的版本上创建并推送一个新标签，例如 2.0.2。
 
 ```sh
-git tag -a v2.0.1 -m "usernload v2.0.1"
-git push origin refs/tags/v2.0.1
+git tag -a v2.0.2 -m "usernload v2.0.2"
+git push origin refs/tags/v2.0.2
 ```
 
 更新已有正式版标签时，若最新提交没有改动 Rust 源码、依赖、安装或演示脚本，工作流可同步发布说明，保留原有下载文件。

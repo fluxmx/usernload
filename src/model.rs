@@ -9,7 +9,12 @@ use std::{
     time::Instant,
 };
 pub type Rate = [f64; 2];
-pub const TOTAL: u32 = u32::MAX;
+// Synthetic rows must never collide with any Linux UID.
+pub type RowId = u64;
+pub const TOTAL: RowId = u64::MAX;
+pub const NFS: RowId = TOTAL - 1;
+use crate::nfs::Servers;
+use std::sync::Arc;
 pub type Snapshot = HashMap<Key, Bytes>;
 fn delta(a: Bytes, b: Bytes) -> Bytes {
     [a[0].saturating_sub(b[0]), a[1].saturating_sub(b[1])]
@@ -115,15 +120,40 @@ impl Row {
 }
 #[derive(Default)]
 pub struct View {
-    pub rows: HashMap<u32, Row>,
+    pub rows: HashMap<RowId, Row>,
     pub total: Row,
     pub nic: Rate,
+    pub servers: Arc<Servers>,
+    pub group_rates: [Rate; 2],
     pub nic_history: Row,
     pub links: HashMap<Key, Rate>,
     prev: Option<(Instant, Snapshot, Bytes)>,
     shared: [Rate; 2],
 }
 impl View {
+    pub fn owner(&self, key: &Key) -> RowId {
+        if self.servers.endpoint(key).is_some() {
+            NFS
+        } else {
+            key.uid.into()
+        }
+    }
+    pub fn nfs_rates(&self) -> Vec<(std::net::SocketAddr, Rate, usize)> {
+        let mut servers = std::collections::BTreeMap::new();
+        for (key, r) in &self.links {
+            if let Some(ep) = self.servers.endpoint(key) {
+                let (rates, n) = servers.entry(ep).or_insert(([0.; 2], 0));
+                for i in 0..2 {
+                    rates[i] += r[i]
+                }
+                *n += 1;
+            }
+        }
+        servers
+            .into_iter()
+            .map(|(ep, (rates, n))| (ep, rates, n))
+            .collect()
+    }
     pub fn visible_users(&self) -> usize {
         self.rows.values().filter(|r| r.last.is_some()).count()
     }
@@ -136,20 +166,27 @@ impl View {
         self.nic = rate(b, dt);
         self.nic_history.add(b, 0, dt, a);
         self.links.clear();
-        let mut amounts: HashMap<u32, (Bytes, usize)> = HashMap::new();
+        let mut amounts: HashMap<RowId, (Bytes, usize)> = HashMap::new();
         let mut total = [0; 2];
         for (key, &value) in &self.prev.as_ref().unwrap().1 {
             let diff = delta(value, *old.get(key).unwrap_or(&[0, 0]));
             self.links.insert(key.clone(), rate(diff, dt));
-            let (sum, count) = amounts.entry(key.uid).or_default();
+            let id = self.owner(key);
+            let (sum, count) = amounts.entry(id).or_default();
             for i in 0..2 {
                 sum[i] += diff[i];
                 total[i] += diff[i]
             }
             *count += 1;
             self.rows
-                .entry(key.uid)
+                .entry(id)
                 .or_insert_with(|| {
+                    if id == NFS {
+                        return Row {
+                            name: "NFS".into(),
+                            ..Row::default()
+                        };
+                    }
                     let name = username(key.uid);
                     let group =
                         usize::from(key.uid != 0 && key.uid >= a.uid_min && name != "nobody");
@@ -162,6 +199,7 @@ impl View {
                 .last = Some(now);
         }
         self.total.add(total, self.links.len(), dt, a);
+        self.group_rates = [[0.; 2]; 2];
         for (&uid, row) in &mut self.rows {
             let Some(last) = row.last else { continue };
             if (now - last).as_secs_f64() > a.hold {
@@ -175,6 +213,7 @@ impl View {
             let (b, n) = amounts.remove(&uid).unwrap_or_default();
             row.add(b, n, dt, a);
             for i in 0..2 {
+                self.group_rates[row.group][i] += row.rate[i];
                 self.shared[row.group][i] = self.shared[row.group][i].max(row.limits[i])
             }
         }
@@ -212,7 +251,7 @@ impl View {
             }
         }
     }
-    pub fn graph(&self, uid: u32, i: usize, width: usize, a: &Args) -> String {
+    pub fn graph(&self, uid: RowId, i: usize, width: usize, a: &Args) -> String {
         let row = if uid == TOTAL {
             &self.total
         } else if let Some(r) = self.rows.get(&uid) {
@@ -248,13 +287,15 @@ impl View {
         }
         s
     }
-    pub fn groups(&self, a: &Args, query: &str, active: bool) -> [Vec<u32>; 2] {
+    pub fn groups(&self, a: &Args, query: &str, active: bool) -> [Vec<RowId>; 2] {
         let mut groups = [vec![], vec![]];
         let q = query.to_lowercase();
         for (&uid, r) in &self.rows {
             if r.last.is_none()
                 || active && r.rate == [0., 0.]
-                || !q.is_empty() && !r.name.to_lowercase().contains(&q) && uid.to_string() != q
+                || !q.is_empty()
+                    && !r.name.to_lowercase().contains(&q)
+                    && (uid == NFS || uid.to_string() != q)
             {
                 continue;
             }
@@ -360,6 +401,7 @@ impl Monitor {
             devices: self.devices.clone(),
             refresh: self.samples > 0 && self.samples.is_multiple_of(30),
             include_local: a.include_local,
+            detect_nfs: !a.no_nfs && self.samples.is_multiple_of(30),
             diag: self.diag,
             processes: detail && self.process_time.is_none_or(|t| t.elapsed().as_secs() >= 5),
         }
@@ -371,6 +413,7 @@ impl Monitor {
     }
     pub fn apply(&mut self, batch: Batch, a: &Args) {
         let Batch {
+            servers,
             devices,
             connections,
             diag,
@@ -409,6 +452,9 @@ impl Monitor {
         self.processes
             .retain(|key, _| self.quality.contains_key(key));
         for ((v, s), b) in self.views.iter_mut().zip(snapshots).zip(counters) {
+            if let Some(servers) = &servers {
+                v.servers = Arc::clone(servers)
+            }
             v.update(now, s, b, a)
         }
         self.samples += 1;
@@ -421,10 +467,12 @@ pub struct Request {
     devices: Devices,
     refresh: bool,
     include_local: bool,
+    detect_nfs: bool,
     diag: bool,
     processes: bool,
 }
 pub struct Batch {
+    servers: Option<Arc<Servers>>,
     devices: Option<Devices>,
     connections: Vec<net::Connection>,
     diag: bool,
@@ -437,9 +485,11 @@ impl Request {
         if self.refresh {
             self.devices = Devices::read()?
         }
+        let servers = self.detect_nfs.then(|| Arc::new(Servers::discover()));
         let connections = net::read(self.processes, &mut self.diag)?;
         let counters = self.devices.counters(self.include_local)?;
         Ok(Batch {
+            servers,
             devices: self.refresh.then_some(self.devices),
             connections,
             diag: self.diag,
@@ -532,5 +582,56 @@ mod tests {
         assert_eq!(v.groups(&a, "AM", true)[1], [1001]);
         assert_eq!(v.groups(&a, "1010", false)[1], [1010]);
         assert!(v.groups(&a, "1010", true)[1].is_empty());
+    }
+}
+
+#[cfg(test)]
+mod classification_tests {
+    use super::*;
+    use clap::Parser;
+    use std::time::Duration;
+    #[test]
+    fn shared_servers_and_accounting() {
+        let a = Args::parse_from(["usernload", "--uid-min", "1000"]);
+        let mut v = View::default();
+        let t = Instant::now();
+        let data = |factor| {
+            [
+                (0, "192.0.2.2:2049", 20, 2),
+                (0, "192.0.2.2:2049", 40, 8),
+                (0, "192.0.2.3:3050", 15, 15),
+                (0, "192.0.2.2:22", 25, 75),
+                (1001, "192.0.2.2:2049", 10, 16),
+                (1002, "192.0.2.1:443", 30, 4),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (uid, peer, rx, tx))| {
+                (
+                    Key {
+                        uid,
+                        remote: peer.into(),
+                        local: "host:1".into(),
+                        cookie: i.to_string(),
+                    },
+                    [rx * factor, tx * factor],
+                )
+            })
+            .collect()
+        };
+        v.update(t, data(1u64), [0, 0], &a);
+        v.servers=Arc::new(Servers::parse("0 1 - nfs4 data:/x rw,proto=tcp,addr=192.0.2.2\n0 2 - nfs4 data:/y rw,proto=tcp,addr=192.0.2.3,port=3050",""));
+        v.update(t + Duration::from_secs(1), data(2), [0, 0], &a);
+        assert_eq!(v.group_rates, [[100., 100.], [40., 20.]]);
+        assert_eq!(v.rows[&0].rate, [25., 75.]);
+        assert_eq!(v.rows[&NFS].rate, [75., 25.]);
+        assert_eq!(v.rows[&NFS].count, 3);
+        assert_eq!(v.nfs_rates().len(), 2);
+        assert_eq!(v.nfs_rates()[0].1, [60., 10.]);
+        assert_eq!(v.total.rate, [140., 120.]);
+        v.servers = Arc::default();
+        v.update(t + Duration::from_secs(2), data(3), [0, 0], &a);
+        assert_eq!(v.rows[&0].rate, [100., 100.]);
+        assert_eq!(v.total.stats.total, [280, 240]);
     }
 }

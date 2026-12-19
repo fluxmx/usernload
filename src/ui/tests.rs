@@ -66,7 +66,7 @@ fn synthetic(m: &mut Monitor, a: &Args, t: u64, start: Instant, counters: &mut S
     let v = &mut m.views[m.index];
     v.update(start + Duration::from_secs(t), counters.clone(), nic, a);
     for (uid, name) in names {
-        if let Some(row) = v.rows.get_mut(&uid) {
+        if let Some(row) = v.rows.get_mut(&RowId::from(uid)) {
             row.name = name.into();
             row.group = usize::from(uid > 0);
         }
@@ -87,12 +87,30 @@ fn demo_frames() {
     let start = Instant::now();
     let mut counters = Snapshot::new();
     let mut frames = Vec::new();
-    for t in 0..72 {
+    m.views[1].servers=std::sync::Arc::new(crate::nfs::Servers::parse(
+        "1 2 - nfs4 nas:/a rw,proto=tcp,addr=192.0.2.11\n1 3 - nfs4 nas:/b rw,proto=tcp,addr=192.0.2.12",""));
+    for t in 0..78 {
+        for (server, rx) in [(11, 34_000_000), (12, 21_000_000)] {
+            let key = SocketKey {
+                uid: 0,
+                cookie: format!("nfs{server}"),
+                local: format!("192.0.2.1:8{server}"),
+                remote: format!("192.0.2.{server}:2049"),
+            };
+            let pair = counters.entry(key).or_default();
+            pair[0] += rx * (4 + t % 5) / 5;
+            pair[1] += rx / 40;
+        }
         synthetic(&mut m, &a, t, start, &mut counters);
         if t < 30 {
             continue;
         }
         match t {
+            72 => {
+                state.key(Key::Esc, &mut m, &mut a);
+                state.key(Key::Down, &mut m, &mut a);
+                state.key(Key::Enter, &mut m, &mut a);
+            }
             66 => {
                 state.key(Key::Tab, &mut m, &mut a);
             }
@@ -113,7 +131,7 @@ fn demo_frames() {
                 state.key(Key::Down, &mut m, &mut a);
             }
             54 => {
-                for k in [Key::Esc, Key::Esc, Key::Esc, Key::Char('b')] {
+                for k in [Key::Esc, Key::Esc, Key::Char('b')] {
                     state.key(k, &mut m, &mut a);
                 }
             }
@@ -123,7 +141,7 @@ fn demo_frames() {
             }
             _ => (),
         }
-        let mut screen = Screen::new(116, 23);
+        let mut screen = Screen::new(116, 26);
         state.draw(
             &mut screen,
             &m,
@@ -137,16 +155,17 @@ fn demo_frames() {
             42..=44 => "/ali",
             45..=53 => "PID / PROCESS",
             54..=59 => "bps",
-            _ => "Keyboard shortcuts",
+            60..=71 => "Keyboard shortcuts",
+            _ => "NFS servers",
         };
         assert!(text(&screen).contains(label));
-        if state.detail {
+        if state.detail && state.uid != Some(NFS) {
             assert!(text(&screen).contains("203.0.113.11:443"));
             assert!(text(&screen).contains("2201/worker"));
         }
         frames.push(screen.lines);
     }
-    assert_eq!(frames.len(), 42);
+    assert_eq!(frames.len(), 48);
     if let Some(path) = std::env::var_os("USERNLOAD_DEMO_FRAMES") {
         serde_json::to_writer(std::fs::File::create(path).unwrap(), &frames).unwrap();
     }
@@ -268,4 +287,84 @@ fn mouse_and_network_columns() {
     );
     assert!(!state.detail);
     assert!(!m.active().nic_graph(0, 8, &a).trim().is_empty());
+}
+
+#[test]
+fn escape_clears_group_marker() {
+    let (mut a, mut m) = fixture();
+    let t = Instant::now();
+    let mut c = Snapshot::new();
+    for i in 0..2 {
+        synthetic(&mut m, &a, i, t, &mut c)
+    }
+    let mut state = State::default();
+    let draw = |state: &mut State, m: &Monitor, a: &Args| {
+        let mut s = Screen::new(116, 26);
+        state.draw(&mut s, m, a, "12:00:00", "demo");
+        text(&s)
+    };
+    for key in [Key::Down, Key::Up] {
+        let screen = draw(&mut state, &m, &a);
+        assert!(!screen.contains("> SYSTEM") && !screen.contains("> USERS"));
+        state.key(key, &mut m, &mut a);
+        assert!(draw(&mut state, &m, &a).contains(if key == Key::Down {
+            "> SYSTEM"
+        } else {
+            "> USERS"
+        }));
+        assert!(state.key(Key::Esc, &mut m, &mut a));
+        assert_eq!(state.uid, None);
+    }
+    for k in [
+        Key::Char('/'),
+        Key::Char('a'),
+        Key::Enter,
+        Key::Down,
+        Key::Enter,
+        Key::Esc,
+    ] {
+        assert!(state.key(k, &mut m, &mut a));
+    }
+    assert!(!state.detail && state.uid.is_none());
+    assert!(!draw(&mut state, &m, &a).contains("> USERS"));
+    state.key(Key::Down, &mut m, &mut a);
+    state.key(Key::Esc, &mut m, &mut a);
+    assert!(state.query.is_empty() && state.uid.is_none());
+}
+
+#[test]
+fn shares_use_full_group_even_when_filtered() {
+    let (a, mut m) = fixture();
+    let t = Instant::now();
+    let mut counters = Snapshot::new();
+    for i in 0..2 {
+        synthetic(&mut m, &a, i, t, &mut counters);
+    }
+    let mut state = State::default();
+    let mut s = Screen::new(116, 26);
+    state.draw(&mut s, &m, &a, "12:00:00", "demo");
+    let screen = text(&s);
+    let root = screen
+        .lines()
+        .find(|l| l.trim_start().starts_with("root "))
+        .unwrap();
+    assert_eq!(root.matches("100.0%").count(), 2);
+    state.query = "alice".into();
+    let mut s = Screen::new(116, 26);
+    state.draw(&mut s, &m, &a, "12:00:00", "demo");
+    let screen = text(&s);
+    let alice = screen
+        .lines()
+        .find(|l| l.trim_start().starts_with("alice "))
+        .unwrap();
+    for i in 0..2 {
+        let rates = &m.active().rows;
+        let share = 100. * rates[&1001].rate[i] / (rates[&1001].rate[i] + rates[&1002].rate[i]);
+        assert!(alice.contains(&format!("{share:.1}%")));
+    }
+    assert!(!screen
+        .lines()
+        .find(|l| l.contains("TOTAL TCP"))
+        .unwrap()
+        .contains('%'));
 }
