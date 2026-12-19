@@ -368,3 +368,37 @@ fn shares_use_full_group_even_when_filtered() {
         .unwrap()
         .contains('%'));
 }
+
+#[test]
+fn version_stays_at_top_right() {
+    let (a, mut m) = fixture();
+    let version = concat!("v", env!("CARGO_PKG_VERSION"));
+    for (w, name) in [(64, "eth0"), (64, "long-interface0"), (116, "eth0")] {
+        m.devices.names[1] = name.into();
+        for (samples, paused, status) in [
+            (0, false, "sampling"),
+            (2, false, "LIVE"),
+            (2, true, "PAUSED"),
+        ] {
+            m.samples = samples;
+            for detail in [false, true] {
+                let mut state = State {
+                    uid: Some(1001),
+                    detail,
+                    paused,
+                    ..State::default()
+                };
+                let mut screen = Screen::new(w, 24);
+                state.draw(&mut screen, &m, &a, "12:00:00", "demo");
+                let output = text(&screen);
+                let header = output.lines().next().unwrap();
+                assert_eq!(header.find(version), Some(w - version.len() - 2));
+                assert!(header.contains(&format!("{status}  {version}")));
+                assert!(header.contains(&format!("< {name} >  2/3")));
+                if name == "eth0" {
+                    assert!(header.contains("12:00:00"));
+                }
+            }
+        }
+    }
+}

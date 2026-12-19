@@ -474,7 +474,7 @@ impl State {
         } else {
             "LIVE"
         };
-        let tag = format!("{time}  {state}");
+        let version = concat!("v", env!("CARGO_PKG_VERSION"));
         let mut title = format!(
             "usernload  < {} >  {}/{}",
             m.devices.names[m.index],
@@ -484,8 +484,27 @@ impl State {
         if w >= 86 {
             title.push_str(&format!("   {host:.16}"))
         }
-        s.put(0, 1, title, 1 | BOLD);
-        s.put(0, w - tag.len() - 2, tag, 3 | BOLD);
+        // Keep the version fixed at the right edge as the status changes.
+        let version_x = w.saturating_sub(version.len() + 2);
+        let status_x = version_x.saturating_sub(state.len() + 2);
+        let clock_x = status_x.saturating_sub(time.len() + 2);
+        let title_end = if title.chars().count() + 3 <= clock_x {
+            s.put(0, clock_x, time, 3 | BOLD);
+            clock_x
+        } else {
+            status_x
+        };
+        s.put(
+            0,
+            1,
+            title
+                .chars()
+                .take(title_end.saturating_sub(3))
+                .collect::<String>(),
+            1 | BOLD,
+        );
+        s.put(0, status_x, state, 3 | BOLD);
+        s.put(0, version_x, version, 1 | BOLD);
         if self.detail {
             self.details(s, m, a)
         } else {
