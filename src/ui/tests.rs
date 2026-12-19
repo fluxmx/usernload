@@ -146,7 +146,7 @@ fn demo_frames() {
             &mut screen,
             &m,
             &a,
-            &format!("12:{:02}:{:02}", t / 60, t % 60),
+            &format!("2026-01-05 12:{:02}:{:02}", t / 60, t % 60),
             "demo",
         );
         let label = match t {
@@ -196,7 +196,7 @@ fn sizes_and_keys() {
                 state.uid = Some(1001);
                 state.help = true;
                 let mut s = Screen::new(w, h);
-                state.draw(&mut s, &m, &a, "12:00:00", "demo");
+                state.draw(&mut s, &m, &a, "2026-01-05 12:00:00", "demo");
                 let output = text(&s);
                 if w >= 64 {
                     assert!(output.contains("Keyboard shortcuts"));
@@ -241,7 +241,7 @@ fn mouse_and_network_columns() {
     }
     let mut state = State::default();
     let mut s = Screen::new(116, 23);
-    state.draw(&mut s, &m, &a, "12:00:00", "demo");
+    state.draw(&mut s, &m, &a, "2026-01-05 12:00:00", "demo");
     assert!(text(&s).contains("DOWN%"));
     let click = |column, row| MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
@@ -254,7 +254,7 @@ fn mouse_and_network_columns() {
     assert!(a.desc());
     state.mouse(click(29, 3), &mut m, &mut a);
     assert!(!a.desc());
-    state.draw(&mut s, &m, &a, "12:00:00", "demo");
+    state.draw(&mut s, &m, &a, "2026-01-05 12:00:00", "demo");
     let y = state.hits.iter().find(|hit| hit.3 == 1001).unwrap().0 as u16;
     state.mouse(click(4, y), &mut m, &mut a);
     assert_eq!(state.uid, Some(1001));
@@ -263,7 +263,7 @@ fn mouse_and_network_columns() {
     for w in [64, 84, 105, 106, 116, 160] {
         let mut s = Screen::new(w, 23);
         state.latency = true;
-        state.draw(&mut s, &m, &a, "12:00:00", "demo");
+        state.draw(&mut s, &m, &a, "2026-01-05 12:00:00", "demo");
         let output = text(&s);
         assert!(output.contains("RTT ms") && output.contains("0.27"));
         assert!(output.contains("203.0.113.11:443"));
@@ -300,7 +300,7 @@ fn escape_clears_group_marker() {
     let mut state = State::default();
     let draw = |state: &mut State, m: &Monitor, a: &Args| {
         let mut s = Screen::new(116, 26);
-        state.draw(&mut s, m, a, "12:00:00", "demo");
+        state.draw(&mut s, m, a, "2026-01-05 12:00:00", "demo");
         text(&s)
     };
     for key in [Key::Down, Key::Up] {
@@ -342,7 +342,7 @@ fn shares_use_full_group_even_when_filtered() {
     }
     let mut state = State::default();
     let mut s = Screen::new(116, 26);
-    state.draw(&mut s, &m, &a, "12:00:00", "demo");
+    state.draw(&mut s, &m, &a, "2026-01-05 12:00:00", "demo");
     let screen = text(&s);
     let root = screen
         .lines()
@@ -351,7 +351,7 @@ fn shares_use_full_group_even_when_filtered() {
     assert_eq!(root.matches("100.0%").count(), 2);
     state.query = "alice".into();
     let mut s = Screen::new(116, 26);
-    state.draw(&mut s, &m, &a, "12:00:00", "demo");
+    state.draw(&mut s, &m, &a, "2026-01-05 12:00:00", "demo");
     let screen = text(&s);
     let alice = screen
         .lines()
@@ -370,7 +370,7 @@ fn shares_use_full_group_even_when_filtered() {
 }
 
 #[test]
-fn version_stays_at_top_right() {
+fn timestamp_and_version_stay_visible_at_top_right() {
     let (a, mut m) = fixture();
     let version = concat!("v", env!("CARGO_PKG_VERSION"));
     for (w, name) in [(64, "eth0"), (64, "long-interface0"), (116, "eth0")] {
@@ -389,14 +389,14 @@ fn version_stays_at_top_right() {
                     ..State::default()
                 };
                 let mut screen = Screen::new(w, 24);
-                state.draw(&mut screen, &m, &a, "12:00:00", "demo");
+                state.draw(&mut screen, &m, &a, "2026-01-05 12:00:00", "demo");
                 let output = text(&screen);
                 let header = output.lines().next().unwrap();
                 assert_eq!(header.find(version), Some(w - version.len() - 2));
-                assert!(header.contains(&format!("{status}  {version}")));
-                assert!(header.contains(&format!("< {name} >  2/3")));
+                assert!(header.contains(&format!("2026-01-05 12:00:00  {status}  {version}")));
+                assert!(header.contains(name) && header.contains("2/3"));
                 if name == "eth0" {
-                    assert!(header.contains("12:00:00"));
+                    assert!(header.starts_with(" usernload"));
                 }
             }
         }

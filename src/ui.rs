@@ -475,34 +475,32 @@ impl State {
             "LIVE"
         };
         let version = concat!("v", env!("CARGO_PKG_VERSION"));
-        let mut title = format!(
-            "usernload  < {} >  {}/{}",
-            m.devices.names[m.index],
-            m.index + 1,
-            m.views.len()
-        );
-        if w >= 86 {
-            title.push_str(&format!("   {host:.16}"))
-        }
-        // Keep the version fixed at the right edge as the status changes.
         let version_x = w.saturating_sub(version.len() + 2);
         let status_x = version_x.saturating_sub(state.len() + 2);
         let clock_x = status_x.saturating_sub(time.len() + 2);
-        let title_end = if title.chars().count() + 3 <= clock_x {
-            s.put(0, clock_x, time, 3 | BOLD);
-            clock_x
-        } else {
-            status_x
-        };
+        // Compact the interface label first, keeping the local timestamp intact.
+        let available = clock_x.saturating_sub(3);
+        let interface = &m.devices.names[m.index];
+        let position = format!("{}/{}", m.index + 1, m.views.len());
+        let mut title = format!("usernload  < {interface} >  {position}");
+        if title.chars().count() > available {
+            title = format!("usernload <{interface}> {position}");
+            if title.chars().count() > available {
+                title = format!("<{interface}> {position}");
+            }
+        } else if w >= 86 {
+            let with_host = format!("{title}   {host:.16}");
+            if with_host.chars().count() <= available {
+                title = with_host;
+            }
+        }
         s.put(
             0,
             1,
-            title
-                .chars()
-                .take(title_end.saturating_sub(3))
-                .collect::<String>(),
+            title.chars().take(available).collect::<String>(),
             1 | BOLD,
         );
+        s.put(0, clock_x, time, 3 | BOLD);
         s.put(0, status_x, state, 3 | BOLD);
         s.put(0, version_x, version, 1 | BOLD);
         if self.detail {
@@ -1071,7 +1069,7 @@ pub fn interactive(m: &mut Monitor, a: &mut Args) -> io::Result<()> {
         if redraw {
             let (w, h) = terminal::size()?;
             let mut screen = Screen::new(w as usize, h as usize);
-            state.draw(&mut screen, m, a, &clock(false), host);
+            state.draw(&mut screen, m, a, &clock(), host);
             screen.flush(previous.as_ref())?;
             previous = Some(screen);
             redraw = false;

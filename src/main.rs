@@ -150,7 +150,7 @@ fn speed(mut value: f64, bits: bool) -> String {
     }
     format!("{value:.2} {}", units[i])
 }
-fn clock(date: bool) -> String {
+fn clock() -> String {
     // SAFETY: localtime_r fills the provided tm on success.
     unsafe {
         let t = libc::time(std::ptr::null_mut());
@@ -159,16 +159,12 @@ fn clock(date: bool) -> String {
             return String::new();
         }
         let time = format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec);
-        if date {
-            format!(
-                "{}-{:02}-{:02} {time}",
-                1900 + tm.tm_year,
-                1 + tm.tm_mon,
-                tm.tm_mday
-            )
-        } else {
-            time
-        }
+        format!(
+            "{:04}-{:02}-{:02} {time}",
+            1900 + tm.tm_year,
+            1 + tm.tm_mon,
+            tm.tm_mday
+        )
     }
 }
 fn report(m: &Monitor, a: &Args) {
@@ -176,7 +172,7 @@ fn report(m: &Monitor, a: &Args) {
     let fmt = |n| speed(n, a.bits);
     println!(
         "{} {} NIC RX {} TX {}",
-        clock(true),
+        clock(),
         m.devices.names[m.index],
         fmt(v.nic[0]),
         fmt(v.nic[1])
