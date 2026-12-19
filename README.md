@@ -102,3 +102,7 @@ Socket ownership may differ from the account that initiated a job. A shared prox
 Run `python3 -m unittest -v` from the project root. GitHub Actions tests Python 3.9 through 3.14 on Linux and checks the installed command outside the source tree.
 
 To regenerate the animation, install Pillow and DejaVu Sans Mono, then run `PYTHONPATH=. python3 docs/render_demo.py`. The renderer feeds synthetic accounts, endpoints and counters into the terminal UI.
+
+## License
+
+[MIT](LICENSE) © 2026 fluxmx

@@ -125,3 +125,7 @@ SYSTEM 和 USERS 的每个用户行都按套接字 UID 汇总 TCP 流量，当�
 在项目根目录运行 `python3 -m unittest -v`。GitHub Actions 在 Linux 上测试 Python 3.9 至 3.14，并检查安装后的命令行入口。
 
 如需重新生成演示图，请安装 Pillow 和 DejaVu Sans Mono 字体，再运行 `PYTHONPATH=. python3 docs/render_demo.py`。脚本使用模拟账号、连接和流量，不读取机器的实时网络数据。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 fluxmx
