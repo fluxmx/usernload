@@ -9,7 +9,7 @@ English · [简体中文](README.zh-CN.md)
 
 See which Linux users are sending and receiving TCP traffic. Follow each user's live history, switch interfaces, and inspect individual connections from the terminal. The monitor keeps samples in memory and discards them on exit.
 
-![Simulated TCP traffic, selecting Alice, inspecting connections and switching to bits per second](docs/demo.gif)
+![Simulated TCP traffic, selecting Alice, inspecting connections and switching to bits per second](https://github.com/fluxmx/usernload/releases/latest/download/demo.gif)
 
 ## Install
 
@@ -107,7 +107,7 @@ Socket ownership may differ from the account that initiated a job. A shared prox
 
 Run `python3 -m unittest -v` from the project root. GitHub Actions tests Python 3.9 through 3.14 on Linux and checks the installed command outside the source tree.
 
-To regenerate the animation, install Pillow and DejaVu Sans Mono, then run `PYTHONPATH=. python3 docs/render_demo.py`. The renderer feeds synthetic accounts, endpoints and counters into the terminal UI.
+To regenerate the animation, install Pillow and DejaVu Sans Mono, then run `bash docs/build-demo.sh`. The renderer uses synthetic data. The script validates each frame and writes `docs/demo.gif`, which Git ignores. GitHub Actions builds the GIF from each stable tag and uploads it as a release asset. The README shows the latest stable demo.
 
 ### Publishing a stable release
 
