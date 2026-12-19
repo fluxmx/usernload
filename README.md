@@ -56,6 +56,7 @@ The interactive view needs at least 64 columns and 11 rows. Start with the **DOW
 
 | Key | Action |
 | --- | --- |
+| `?` | Open or close the shortcut overlay from either view. Esc closes it. Sampling continues unless paused. |
 | ← / → | Cycle through all interfaces, individual devices and loopback |
 | ↑ / ↓ or k / j | Select a user or scroll through connections |
 | Tab | Jump to the first user in the other group |

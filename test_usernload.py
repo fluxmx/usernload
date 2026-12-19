@@ -55,6 +55,20 @@ class DisplayTests(unittest.TestCase):
             sort="user",order="asc",smooth=3,scale="shared",ascii=False,history=4,hold=15,rx_max=0,tx_max=0)
         self.v = View(self.a)
 
+    def test_help_fits_minimum_terminal(self):
+        from usernload import draw_help, SHORTCUTS
+        lines = [list(" " * 64) for _ in range(11)]
+
+        def put(y, x, text, *style):
+            self.assertTrue(0 <= y < 11)
+            self.assertTrue(0 <= x and x + len(text) <= 63)
+            lines[y][x:x+len(text)] = text
+
+        draw_help(put, 11, 64)
+        for i, fields in enumerate(SHORTCUTS, 1):
+            for field in fields:
+                self.assertIn(field, "".join(lines[i]))
+
     def test_sampling_windows(self):
         coarse = View(self.a)
         for view in (coarse,self.v):

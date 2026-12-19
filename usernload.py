@@ -429,11 +429,37 @@ def draw_detail(put, monitor, cursor, h, w, fmt):
             put(y,9+peer_width,monitor.processes.get(key,"-")[:pid_width-1])
         put(y,w-27,fmt(rx).rjust(12),1)
         put(y,w-14,fmt(tx).rjust(12),2)
-    put(h-1,1,"Esc/Enter back  j/k scroll  < > NIC  b units  t stats  q quit"
-        if w>=68 else "Esc back  j/k scroll  < > NIC  b units  q quit",3)
+    put(h-1,1,"Esc/Enter back  j/k scroll  < > NIC  b units  t stats  ? help  q quit"
+        if w>=74 else "Esc back  j/k scroll  < > NIC  b units  ? help  q quit",3)
 
 
-def draw(win, monitor, offsets, cursor, paused):
+SHORTCUTS = (
+    ("Left/Right", "Change interface", "n", "Sort by user"),
+    ("Up/Down j/k", "Select or scroll", "d / u", "Sort down / up"),
+    ("Tab", "Switch group", "c", "Sort connections"),
+    ("Enter", "Details / back", "s / r", "Cycle / reverse sort"),
+    ("h", "Highlight self", "m", "Cycle graph scale"),
+    ("b", "Bytes / bits", "g", "Recalculate scale"),
+    ("t", "Session stats", "[ / ]", "Interval x0.5 / x2"),
+    ("Space", "Pause / resume", "Esc", "Back / deselect / quit"),
+    ("?", "Toggle help", "q", "Quit"),
+)
+
+
+def draw_help(put, h, w):
+    width = min(w-1, 74)
+    x, y = (w-width)//2, (h-len(SHORTCUTS)-2)//2
+    for dy, label in ((0, " Keyboard shortcuts "), (len(SHORTCUTS)+1, " ? / Esc to close ")):
+        put(y+dy, x, "+"+label.center(width-2, "-")+"+", 3, True)
+    for line, (key, action, key2, action2) in enumerate(SHORTCUTS, 1):
+        put(y+line, x, "|"+" "*(width-2)+"|")
+        put(y+line, x+2, key, 1, True)
+        put(y+line, x+14, action)
+        put(y+line, x+width//2, key2, 1, True)
+        put(y+line, x+width//2+7, action2)
+
+
+def draw(win, monitor, offsets, cursor, paused, help_open=False):
     h, w = win.getmaxyx()
     win.erase()
     def put(y, x, s, color=0, bold=False, extra=0):
@@ -466,6 +492,8 @@ def draw(win, monitor, offsets, cursor, paused):
     put(0,w-len(tag)-2,tag,3,True)
     if cursor.detail:
         draw_detail(put, monitor, cursor, h, w, fmt)
+        if help_open:
+            draw_help(put, h, w)
         win.refresh()
         return
     put(1,1,f"NIC  RX {fmt(mon.nic[0])}    TX {fmt(mon.nic[1])}    {args.interval:g}s")
@@ -541,8 +569,10 @@ def draw(win, monitor, offsets, cursor, paused):
             y += stride
     put(h-3,1,"-"*(w-3))
     row(h-2,None)
-    helptext = "< > NIC  j/k select  Enter details  m scale  b units  h me  t stats  q quit"
-    put(h-1,1,helptext if w>=81 else "< > NIC  j/k select  Enter view  m scale  b units  t stats  q",3)
+    helptext = "< > NIC  j/k select  Enter details  m scale  b units  h me  t stats  ? help  q quit"
+    put(h-1,1,helptext if w>=len(helptext)+2 else "< > NIC  j/k select  Enter view  t stats  ? help  q quit",3)
+    if help_open:
+        draw_help(put, h, w)
     win.refresh()
 
 
@@ -572,16 +602,24 @@ def interactive(win, mon):
     win.keypad(True)
     curses.set_escdelay(100)
     cursor = Cursor()
+    help_open = False
     offsets, paused, due = [0,0], False, 0.
     while True:
         if not paused and time.monotonic() >= due:
             mon.sample(cursor.detail)
             due = time.monotonic()+mon.args.interval
-        draw(win, mon, offsets, cursor, paused)
+        draw(win, mon, offsets, cursor, paused, help_open)
         win.timeout(500 if paused else max(1,int((due-time.monotonic())*1000)))
         k = win.getch()
         if k == ord("q"):
             break
+        if k == ord("?"):
+            help_open = not help_open
+            continue
+        if help_open:
+            if k == 27:
+                help_open = False
+            continue
         if k == 27:
             if cursor.detail:
                 cursor.detail = False

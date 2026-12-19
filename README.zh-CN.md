@@ -63,6 +63,7 @@ curl -fsSL https://raw.githubusercontent.com/fluxmx/usernload/HEAD/install.sh | 
 
 | 按键 | 功能 |
 |---|---|
+| `?` | 在概览或详情页开关快捷键帮助框。Esc 也可关闭。打开帮助时保持原有采样或暂停状态。 |
 | ← / → | 循环切换全部、各网卡及 lo，后台持续采样每张网卡 |
 | h | 开关当前用户整行高亮 |
 | b | 切换字节速率和比特速率 |
