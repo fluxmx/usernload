@@ -1,0 +1,95 @@
+# usernload
+
+English · [简体中文](README.zh-CN.md)
+
+See which Linux users are sending and receiving TCP traffic. Follow each user's live history, switch interfaces, and inspect individual connections from the terminal. The monitor keeps samples in memory and discards them on exit.
+
+![Simulated TCP traffic, selecting Alice, inspecting connections and switching to bits per second](docs/demo.gif)
+
+## Install
+
+You need Linux, Python 3.9+ with curses, the `ip` and `ss` commands from iproute2, and a mounted sysfs. No third-party Python packages are required at runtime. Run as a regular user. Your network namespace and permissions determine what you can see.
+
+From the project directory, install the standalone script.
+
+```sh
+mkdir -p ~/.local/bin
+install -m 755 usernload.py ~/.local/bin/usernload
+export PATH="$HOME/.local/bin:$PATH"
+usernload
+```
+
+You can also run `python3 -m pip install .` in a virtual environment. The build requires setuptools 61 or later.
+
+## Quick start
+
+```sh
+usernload                          # All non-loopback interfaces, updated every second
+usernload -i eth0 -t 0.5           # Find interface names with ip -br addr
+usernload -b --sort down           # Bits per second, busiest receivers first
+usernload --scale log --history 90
+usernload --rx-max 30000000 --tx-max 5000000
+usernload --highlight              # Also available as usernload highlight
+usernload --ascii                  # Use ASCII history bars
+usernload --include-local          # Include local TCP peers
+usernload --bits --once            # Print one sampling interval and exit
+usernload --help
+```
+
+The interactive view needs at least 64 columns and 11 rows. Start with the **DOWN** and **UP** columns, then select a user with the arrow keys and press **Enter**. The connection list is sorted by combined throughput. At 84 columns or more it also shows process IDs and names when available. Check for sensitive endpoints and usernames before sharing screenshots.
+
+## Keyboard controls
+
+| Key | Action |
+| --- | --- |
+| ← / → | Cycle through all interfaces, individual devices and loopback |
+| ↑ / ↓ or k / j | Select a user or scroll through connections |
+| Tab | Jump to the first user in the other group |
+| Enter | Open or close details. With no selection, prefer the first regular user |
+| h | Toggle highlighting of your own UID (off by default) |
+| n / d / u / c | Sort by name, download, upload or connection count |
+| s / r | Cycle sort fields or reverse the current order |
+| b | Switch between decimal bytes/s and bits/s |
+| t | Hide or show session statistics without resetting counters |
+| m / g | Cycle graph scales or recalculate limits from retained history |
+| [ / ] | Halve or double the sampling interval (0.25–60 seconds) |
+| Space | Pause or resume sampling |
+| Esc | Leave details, clear selection, then quit |
+| q | Quit immediately |
+
+**SYSTEM** stays above **USERS**. Each group sorts independently, initially by name. Root, nobody and UIDs below `UID_MIN` in `/etc/login.defs` go into SYSTEM. The fallback is 1000. Override it with `--uid-min`. Disconnected rows stay visible for 15 seconds by default. Use `--hold 0` to remove them immediately.
+
+## Reading the history
+
+Each column represents one sample, newest on the right. A space means no sample, `·` means zero and `▁` is the smallest positive bar. ASCII mode uses `.` and `_`. Numeric rates use raw samples. Only the graphs smooth consecutive positive values, with a default time constant of three seconds. Zero clears the bar immediately. Use `--smooth 0` to disable smoothing.
+
+| Scale | How to compare bars |
+| --- | --- |
+| `shared` (default) | Compare users within the same group on a linear scale |
+| `auto` | Follow changes over time for each user on an independent linear scale |
+| `log` | See small and large flows together using log(1 + bytes/s) within each group |
+
+Each interface tracks upload and download separately. In shared and log modes, SYSTEM, USERS and TOTAL TCP have independent limits. Heavy NFS traffic attributed to root therefore leaves the USERS scale unchanged. Compare numbers across groups.
+
+Automatic limits rise in 1, 2, 5 steps per decade and stay high until you press **g**. Fixed limits from `--rx-max` and `--tx-max` always use bytes/s, even in bits mode. Values above the limit fill the bar.
+
+## Session statistics
+
+Every user row aggregates TCP sockets by UID. At 150 columns or more, each row includes download and upload statistics. Narrower terminals show them underneath each name if at least 15 rows fit. On smaller screens press **Enter** for details. The NIC and TCP summary needs 16 rows in wide mode or 20 in narrow mode.
+
+- **MIN** and **MAX** track the lowest and highest unsmoothed interval averages, including zero while the user is visible or retained. The first snapshot establishes a baseline. A 100 MB burst over 0.25 seconds followed by 0.75 seconds of silence averages 100 MB/s over the full second. A shorter, aligned sample measures 400 MB/s. Frequent sampling increases the cost of running `ss`.
+- **TOTAL** adds observed byte increments. It stays in decimal bytes when you press **b**. Switching interfaces, sorting, hiding statistics or temporarily losing a user row preserves totals. Paused time is excluded. Resuming establishes a new baseline.
+
+## What the numbers cover
+
+**NIC** reads interface RX/TX counters from `/sys/class/net`. These include UDP and protocol overhead. Bridges, tunnels and virtual devices can count the same traffic more than once in the aggregate. Select a single interface to narrow the scope.
+
+**TOTAL TCP** sums changes in byte counters for established sockets reported by `ss`. Rates use elapsed monotonic time. Newly observed connections contribute their first visible counters. Short-lived sockets and the last bytes before a connection closes can escape sampling. UDP and QUIC are outside this view. Use these estimates for troubleshooting, not billing.
+
+Socket ownership may differ from the account that initiated a job. A shared proxy may own the connections, and kernel NFS traffic can appear under root. Local destinations are excluded by default except on loopback. Interface filtering uses local socket addresses, so VPNs, policy routing and asymmetric routes can produce differences from interface counters.
+
+## Development
+
+Run `python3 -m unittest -v` from the project root. GitHub Actions tests Python 3.9 through 3.14 on Linux and checks the installed command outside the source tree.
+
+To regenerate the animation, install Pillow and DejaVu Sans Mono, then run `PYTHONPATH=. python3 docs/render_demo.py`. The renderer feeds synthetic accounts, endpoints and counters into the terminal UI.
