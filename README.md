@@ -35,10 +35,10 @@ This runs the latest published installer. Starting with v2.0.0, it installs a na
 curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.sh | bash
 ```
 
-To pin a release, use its tag in the URL. For example, to install v2.0.1:
+To pin a release, use its tag in the URL. For example, to install v2.1.0:
 
 ```sh
-curl -fsSL https://github.com/fluxmx/usernload/releases/download/v2.0.1/install.sh | bash
+curl -fsSL https://github.com/fluxmx/usernload/releases/download/v2.1.0/install.sh | bash
 ```
 
 The Rust release installer selects `usernload-linux-x86_64` or `usernload-linux-aarch64` using `uname -m` and verifies SHA256 before installing.

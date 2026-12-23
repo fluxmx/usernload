@@ -35,10 +35,10 @@ Linux 预编译文件支持 x86-64 和 ARM64，无需安装 Python 或 Rust。�
 curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.sh | bash
 ```
 
-可以直接用带版本号的链接固定安装版本。例如安装 v2.0.1：
+可以直接用带版本号的链接固定安装版本。例如安装 v2.1.0：
 
 ```sh
-curl -fsSL https://github.com/fluxmx/usernload/releases/download/v2.0.1/install.sh | bash
+curl -fsSL https://github.com/fluxmx/usernload/releases/download/v2.1.0/install.sh | bash
 ```
 
 Rust 版发布后，安装脚本会根据 `uname -m` 选择 `usernload-linux-x86_64` 或 `usernload-linux-aarch64`，校验 SHA256 后安装。
