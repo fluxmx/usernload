@@ -32,7 +32,7 @@ const SHORTCUTS: [[&str; 4]; 9] = [
     ["Enter", "Details / back", "s / r", "Cycle / reverse sort"],
     ["h", "Highlight self", "m", "Cycle graph scale"],
     ["b", "Bytes / bits", "g", "Recalculate scale"],
-    ["t", "Session stats", "[ / ]", "Interval x0.5 / x2"],
+    ["t", "Toggle stats", "[ / ]", "Interval x0.5 / x2"],
     ["Space", "Pause / resume", "Esc", "Back / deselect / quit"],
     ["/", "Filter name/UID", "a", "Active only"],
 ];
@@ -126,7 +126,7 @@ impl Screen {
         Ok(())
     }
 }
-fn help(s: &mut Screen, ascii: bool, advanced: bool) {
+fn help(s: &mut Screen, a: &Args, advanced: bool) {
     let width = 74.min(s.w - 1);
     let x = (s.w - width) / 2;
     let spare = s.h - SHORTCUTS.len() - 2;
@@ -146,7 +146,7 @@ fn help(s: &mut Screen, ascii: bool, advanced: bool) {
                 let text: String = part
                     .chars()
                     .map(|c| {
-                        if ascii {
+                        if a.ascii {
                             match c {
                                 '█' => '#',
                                 '▀' => '^',
@@ -174,6 +174,7 @@ fn help(s: &mut Screen, ascii: bool, advanced: bool) {
         }),
         3 | BOLD,
     );
+    let average = format!("{}s (-a SECONDS)", a.average);
     let more = [
         ["p", "Active first", "W", "Save preferences"],
         ["l", "RTT / retries", "Tab", "Help page 1"],
@@ -183,7 +184,7 @@ fn help(s: &mut Screen, ascii: bool, advanced: bool) {
         ["RX / TX", "NIC history", "%", "Group traffic share"],
         ["RTT", "Round trip (ms)", "RETX", "Retransmitted %"],
         ["--no-mouse", "Disable mouse", "e", "NFS server / socket"],
-        ["--no-config", "Skip settings", "", ""],
+        ["--no-config", "Skip settings", "AVG", &average],
     ];
     let shortcuts = if advanced { &more } else { &SHORTCUTS };
     for (i, [k, v, k2, v2]) in shortcuts.iter().enumerate() {
@@ -218,17 +219,27 @@ fn stats(s: &mut Screen, mut y: usize, rows: &[(&str, Option<&Stats>)], a: &Args
     s.put(
         y,
         1,
-        format!("{:<12}{:>15}{:>15}{:>16}", "SESSION", "MIN", "MAX", "TOTAL"),
+        format!(
+            "{:<10}{:>13}{:>13}{:>13}{:>13}",
+            "SESSION", "AVG", "MIN", "MAX", "TOTAL"
+        ),
         3 | BOLD,
     );
     for (name, r) in rows {
         for (i, d) in DIR.iter().enumerate() {
             y += 1;
             let [l, h, t] = fields(*r, i, a);
+            let avg = r
+                .filter(|r| r.seen)
+                .map(|r| speed(r.avg[i], a.bits))
+                .unwrap_or_else(|| "-".into());
             s.put(
                 y,
                 1,
-                format!("{:<12}{l:>15}{h:>15}{t:>16}", format!("{name} {d}")),
+                format!(
+                    "{:<10}{avg:>13}{l:>13}{h:>13}{t:>13}",
+                    format!("{name} {d}")
+                ),
                 i as u8 + 1,
             );
         }
@@ -242,6 +253,7 @@ struct State {
     offset: [usize; 2],
     paused: bool,
     help: bool,
+    expanded: bool,
     hide_stats: bool,
     query: String,
     editing: bool,
@@ -377,7 +389,8 @@ impl State {
                 self.nfs_sockets = !self.nfs_sockets;
                 self.scroll = 0;
             }
-            Char('t') => self.hide_stats = !self.hide_stats,
+            Char('t') if self.detail => self.hide_stats = !self.hide_stats,
+            Char('t') => self.expanded = !self.expanded,
             Char('h') => a.highlight = !a.highlight,
             Char('b') => a.bits = !a.bits,
             Char('g') => m.views[m.index].reset(a),
@@ -509,7 +522,7 @@ impl State {
             self.overview(s, m, a)
         }
         if self.help {
-            help(s, a.ascii, self.advanced)
+            help(s, a, self.advanced)
         } else if let Some((t, msg)) = &self.notice {
             if t.elapsed().as_secs() < 3 {
                 s.put(h - 1, 1, format!("{msg:<w$}"), 3 | BOLD)
@@ -726,14 +739,19 @@ impl State {
     fn overview(&mut self, s: &mut Screen, m: &Monitor, a: &Args) {
         let v = m.active();
         let (w, h) = (s.w, s.h);
-        let name = (w / 6).clamp(12, 22);
-        let (dx, ux, cx) = (name + 1, name + 14, name + 27);
-        let wide = !self.hide_stats && w >= 150;
-        let stacked = !self.hide_stats && !wide && h >= 15;
+        let name = (w / 6).clamp(10, 22).min(w - 55);
+        let step = if w < 71 { 12 } else { 13 };
+        let field = step - 1;
+        let dx = name + 1;
+        let ux = dx + step;
+        let avg_x = ux + step;
+        let cx = avg_x + 2 * step;
+        let wide = self.expanded && w >= 176;
+        let stacked = self.expanded && !wide && h >= 15;
         let stride = if stacked { 3 } else { 1 };
-        let shares = w >= 88 && (!wide || w >= 164);
+        let shares = w >= 102 && (!wide || w >= 190);
         let stats_x = cx + 7 + if shares { 14 } else { 0 };
-        for (i, (start, end)) in [(1, dx), (dx, ux), (ux, cx), (cx, cx + 6)]
+        for (i, (start, end)) in [(1, dx), (dx, ux), (ux, avg_x), (cx, cx + 6)]
             .into_iter()
             .enumerate()
         {
@@ -744,7 +762,8 @@ impl State {
             s.put(3, cx + 13, "    UP%", 2 | BOLD);
         }
         let gx = stats_x + if wide { 80 } else { 0 };
-        let width = a.history.min((w - gx - 4) / 2);
+        let width = a.history.min(w.saturating_sub(gx + 4) / 2);
+        let width = if width >= 4 { width } else { 0 };
         let tx = gx + width + 2;
         let fmt = |x| speed(x, a.bits);
         s.put(1, 1, "NIC", BOLD);
@@ -775,7 +794,7 @@ impl State {
                 ),
                 3 | BOLD,
             )
-        } else {
+        } else if self.expanded {
             let limits = match (a.rx_max > 0., a.tx_max > 0.) {
                 (true, true) => " fixed",
                 (false, false) => "",
@@ -822,7 +841,7 @@ impl State {
             } else if x == cx {
                 5
             } else {
-                12
+                field
             };
             s.put(
                 3,
@@ -832,6 +851,12 @@ impl State {
             );
         }
         for (i, d) in DIR.iter().enumerate() {
+            s.put(
+                3,
+                avg_x + i * step,
+                format!("{:>field$}", format!("{d} AVG")),
+                (i as u8 + 1) | BOLD,
+            );
             if wide {
                 for (j, key) in ["MIN", "MAX", "TOTAL"].iter().enumerate() {
                     s.put(
@@ -876,7 +901,7 @@ impl State {
             s.put(
                 y,
                 1,
-                label.chars().take(name - 1).collect::<String>(),
+                label.chars().take(name).collect::<String>(),
                 style | if total { 3 } else { 0 },
             );
             s.put(y, cx, format!("{:>5}", r.count), style);
@@ -891,7 +916,13 @@ impl State {
                     };
                     s.put(y, cx + 6 + 7 * i, format!("{amount:>7}"), color);
                 }
-                s.put(y, [dx, ux][i], format!("{:>12}", fmt(r.rate[i])), color);
+                s.put(y, [dx, ux][i], format!("{:>field$}", fmt(r.rate[i])), color);
+                let avg = if r.stats.seen {
+                    fmt(r.stats.avg[i])
+                } else {
+                    "-".into()
+                };
+                s.put(y, avg_x + i * step, format!("{avg:>field$}"), color);
                 s.put(y, [gx, tx][i], v.graph(uid, i, width, a), color);
                 if wide || stacked && !total {
                     let [l, h, t] = fields(Some(&r.stats), i, a);
@@ -907,7 +938,7 @@ impl State {
         let focus = self
             .uid
             .and_then(|uid| groups.iter().position(|g| g.contains(&uid)));
-        let extra = if !self.hide_stats && h >= 14 + 2 * stride {
+        let extra = if self.expanded && h >= 14 + 2 * stride {
             stats(
                 s,
                 h - 8,
@@ -971,7 +1002,7 @@ impl State {
         }
         s.put(h - 3, 1, "-".repeat(w - 3), 0);
         row(s, h - 2, TOTAL);
-        let full="Left/Right NIC  j/k select  Enter details  / filter  a active  p first  W save  ? help  q quit";
+        let full = "Left/Right NIC  j/k select  Enter details  t stats  / filter  ? help  q quit";
         s.put(
             h - 1,
             1,
@@ -980,7 +1011,7 @@ impl State {
             } else if filtering {
                 "Enter details  / filter  a active  Esc clear  ? help  q quit"
             } else if w < full.len() + 3 {
-                "j/k select  Enter view  / filter  a active  ? help  q quit"
+                "j/k select  Enter view  t stats  / filter  ? help  q quit"
             } else {
                 full
             },

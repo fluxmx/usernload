@@ -52,6 +52,9 @@ struct Args {
     /// Seconds between samples (0.25 to 60)
     #[arg(short = 't', long, default_value_t = 1.)]
     interval: f64,
+    /// Rolling average window in whole seconds (at least 1)
+    #[arg(short = 'a', long = "average", value_name = "SECONDS", default_value_t = 300, value_parser = clap::value_parser!(u32).range(1..))]
+    average: u32,
     /// Samples retained per user (1 to 3600)
     #[arg(long, default_value_t = 60)]
     history: usize,
@@ -231,6 +234,9 @@ mod tests {
     use super::*;
     #[test]
     fn cli_and_limits() {
+        assert_eq!(Args::parse_from(["usernload"]).average, 300);
+        assert_eq!(Args::parse_from(["usernload", "--average", "1"]).average, 1);
+        assert!(Args::try_parse_from(["usernload", "-a", "0"]).is_err());
         for args in [
             ["-t", "0"],
             ["-t", "NaN"],

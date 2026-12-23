@@ -6,7 +6,7 @@ use std::{
     collections::{HashMap, VecDeque},
     ffi::CStr,
     io,
-    time::Instant,
+    time::{Duration, Instant},
 };
 pub type Rate = [f64; 2];
 // Synthetic rows must never collide with any Linux UID.
@@ -59,14 +59,82 @@ pub fn username(uid: u32) -> String {
     }
     uid.to_string()
 }
+// All rows in a view share the same observation time. Merge adjacent
+// intervals but leave gaps where monitoring was paused.
+#[derive(Default)]
+struct Coverage(VecDeque<(Instant, Instant)>);
+impl Coverage {
+    fn observe(&mut self, before: Instant, now: Instant, window: Duration) -> f64 {
+        if let Some((_, end)) = self.0.back_mut().filter(|(_, end)| *end == before) {
+            *end = now;
+        } else {
+            self.0.push_back((before, now));
+        }
+        while self.0.front().is_some_and(|&(_, end)| now - end >= window) {
+            self.0.pop_front();
+        }
+        self.0
+            .iter()
+            .map(|&(start, end)| ((now - start).min(window) - (now - end)).as_secs_f64())
+            .sum()
+    }
+}
+
+#[derive(Default)]
+struct RollingBytes {
+    samples: VecDeque<(Instant, Instant, Bytes)>,
+    sum: [u128; 2],
+}
+impl RollingBytes {
+    fn update(
+        &mut self,
+        before: Instant,
+        now: Instant,
+        bytes: Bytes,
+        seconds: f64,
+        window: Duration,
+    ) -> Rate {
+        if bytes != [0, 0] {
+            self.samples.push_back((before, now, bytes));
+            for (sum, b) in self.sum.iter_mut().zip(bytes) {
+                *sum += u128::from(b);
+            }
+        }
+        while self
+            .samples
+            .front()
+            .is_some_and(|&(_, end, _)| now - end >= window)
+        {
+            let (_, _, old) = self.samples.pop_front().unwrap();
+            for (sum, b) in self.sum.iter_mut().zip(old) {
+                *sum -= u128::from(b);
+            }
+        }
+        let Some(&(start, end, first)) = self.samples.front() else {
+            return [0.; 2];
+        };
+        // Only the oldest interval can straddle the window boundary.
+        let fraction = (now - start).saturating_sub(window).as_secs_f64()
+            / (end - start).as_secs_f64().max(1e-9);
+        std::array::from_fn(|i| {
+            (self.sum[i] as f64 - first[i] as f64 * fraction) / seconds.max(1e-9)
+        })
+    }
+}
+
 #[derive(Default)]
 pub struct Stats {
+    pub avg: Rate,
+    window: RollingBytes,
     pub low: Rate,
     pub high: Rate,
     pub total: [u128; 2],
     pub seen: bool,
 }
 impl Stats {
+    fn observe(&mut self, before: Instant, now: Instant, b: Bytes, seconds: f64, window: Duration) {
+        self.avg = self.window.update(before, now, b, seconds, window);
+    }
     fn add(&mut self, b: Bytes, r: Rate) {
         for i in 0..2 {
             if !self.seen || self.low[i] > r[i] {
@@ -129,6 +197,7 @@ pub struct View {
     pub links: HashMap<Key, Rate>,
     prev: Option<(Instant, Snapshot, Bytes)>,
     shared: [Rate; 2],
+    coverage: Coverage,
 }
 impl View {
     pub fn owner(&self, key: &Key) -> RowId {
@@ -162,7 +231,12 @@ impl View {
             return;
         };
         let dt = (now - before).as_secs_f64().max(1e-9);
+        let window = Duration::from_secs(a.average.into());
+        let seconds = self.coverage.observe(before, now, window);
         let b = delta(nic, old_nic);
+        self.nic_history
+            .stats
+            .observe(before, now, b, seconds, window);
         self.nic = rate(b, dt);
         self.nic_history.add(b, 0, dt, a);
         self.links.clear();
@@ -198,9 +272,14 @@ impl View {
                 })
                 .last = Some(now);
         }
+        self.total
+            .stats
+            .observe(before, now, total, seconds, window);
         self.total.add(total, self.links.len(), dt, a);
         self.group_rates = [[0.; 2]; 2];
         for (&uid, row) in &mut self.rows {
+            let (b, n) = amounts.remove(&uid).unwrap_or_default();
+            row.stats.observe(before, now, b, seconds, window);
             let Some(last) = row.last else { continue };
             if (now - last).as_secs_f64() > a.hold {
                 row.last = None;
@@ -210,7 +289,6 @@ impl View {
                 row.count = 0;
                 continue;
             }
-            let (b, n) = amounts.remove(&uid).unwrap_or_default();
             row.add(b, n, dt, a);
             for i in 0..2 {
                 self.group_rates[row.group][i] += row.rate[i];
@@ -515,6 +593,60 @@ mod tests {
             },
             [rx, tx],
         )])
+    }
+    #[test]
+    fn custom_average_window_applies_to_all_counters() {
+        let a = Args::parse_from(["usernload", "-a", "6"]);
+        let mut v = View::default();
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        v.update(at(0), snap(0, 0), [0, 0], &a);
+        v.update(at(10), snap(1000, 200), [2000, 400], &a);
+        assert_eq!(v.total.stats.avg, [100., 20.]);
+        v.update(at(13), snap(1000, 200), [2000, 400], &a);
+        assert_eq!(v.total.stats.avg, [50., 10.]);
+        assert_eq!(v.rows[&1001].stats.avg, [50., 10.]);
+        assert_eq!(v.nic_history.stats.avg, [100., 20.]);
+        v.update(at(16), snap(1000, 200), [2000, 400], &a);
+        assert_eq!(v.total.stats.avg, [0., 0.]);
+    }
+    #[test]
+    fn avg_uses_bytes_and_elapsed_time_across_unequal_intervals() {
+        let a = Args::parse_from(["usernload", "--history", "1", "--smooth", "90"]);
+        let mut v = View::default();
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        v.update(at(0), snap(0, 0), [0, 0], &a);
+        v.update(at(10), snap(1000, 200), [2000, 400], &a);
+        v.update(at(50), snap(1000, 1000), [2000, 2000], &a);
+        assert_eq!(v.total.stats.avg, [20., 20.]);
+        assert_eq!(v.total.hist.len(), 1);
+        v.update(at(305), snap(1000, 1000), [2000, 2000], &a);
+        // At t=305, only the second half of the first burst belongs to AVG.
+        assert_eq!(v.total.stats.avg, [500. / 300., 3.]);
+        assert_eq!(v.rows[&1001].stats.avg, v.total.stats.avg);
+        assert_eq!(v.nic_history.stats.avg, [1000. / 300., 6.]);
+        v.update(at(350), snap(1000, 1000), [2000, 2000], &a);
+        assert_eq!(v.total.stats.avg, [0., 0.]);
+        assert!(v.total.stats.window.samples.is_empty());
+    }
+    #[test]
+    fn avg_excludes_pause_and_ages_out_hidden_users() {
+        let a = Args::parse_from(["usernload", "--hold", "0"]);
+        let mut v = View::default();
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        v.update(at(0), snap(0, 0), [0, 0], &a);
+        v.update(at(10), snap(100, 0), [0, 0], &a);
+        v.prev = None;
+        v.update(at(110), snap(500, 900), [0, 0], &a);
+        v.update(at(120), snap(500, 1000), [0, 0], &a);
+        assert_eq!(v.total.stats.avg, [5., 5.]);
+        v.update(at(121), Snapshot::new(), [0, 0], &a);
+        v.update(at(430), Snapshot::new(), [0, 0], &a);
+        assert!(v.rows[&1001].stats.window.samples.is_empty());
+        v.update(at(431), snap(300, 0), [0, 0], &a);
+        assert_eq!(v.rows[&1001].stats.avg, [1., 0.]);
     }
     #[test]
     fn intervals_and_resume() {

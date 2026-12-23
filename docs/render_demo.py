@@ -47,7 +47,8 @@ def render():
     frames = []
     for t, grid in enumerate(json.loads(Path(sys.argv[1]).read_text()), 30):
         screen.help_open = 60 <= t < 72
-        screen.caption = ("NFS traffic and group shares" if t < 37 else
+        screen.caption = ("Live rates and 5-minute averages" if t < 34 else
+                          "t   Expand session statistics" if t < 37 else
                           "/   Filter by name or UID" if t < 42 else
                           "Enter   Apply filter" if t < 45 else
                           "Enter   RTT and retransmissions" if t < 54 else

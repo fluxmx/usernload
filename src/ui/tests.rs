@@ -114,8 +114,11 @@ fn demo_frames() {
             66 => {
                 state.key(Key::Tab, &mut m, &mut a);
             }
-            37 => {
-                state.key(Key::Char('/'), &mut m, &mut a);
+            34 | 37 => {
+                state.key(Key::Char('t'), &mut m, &mut a);
+                if t == 37 {
+                    state.key(Key::Char('/'), &mut m, &mut a);
+                }
             }
             38..=40 => {
                 state.key(
@@ -150,7 +153,8 @@ fn demo_frames() {
             "demo",
         );
         let label = match t {
-            30..=36 => "TOTAL TCP",
+            30..=33 => "DOWN AVG",
+            34..=36 => "SESSION",
             37..=41 => "Type name",
             42..=44 => "/ali",
             45..=53 => "PID / PROCESS",
@@ -204,11 +208,11 @@ fn sizes_and_keys() {
                     assert!(output.contains("Interval x0.5 / x2"));
                     if h >= 17 {
                         assert!(
-                            output.contains(if ascii { "^#" } else { "▄███▄" })
+                            output.contains(if a.ascii { "^#" } else { "▄███▄" })
                                 || ascii && output.contains("###")
                         )
                     }
-                    if ascii {
+                    if a.ascii {
                         assert!(output.is_ascii())
                     }
                 }
@@ -220,7 +224,7 @@ fn sizes_and_keys() {
         assert!(state.key(Key::Char(k), &mut m, &mut a))
     }
     assert_eq!(a.sort, Sort::Connections);
-    assert!(a.bits && a.highlight && state.hide_stats && state.active);
+    assert!(a.bits && a.highlight && state.expanded && state.active);
     state.key(Key::Right, &mut m, &mut a);
     assert_eq!(m.index, 2);
     state.key(Key::Left, &mut m, &mut a);
@@ -399,6 +403,40 @@ fn timestamp_and_version_stay_visible_at_top_right() {
                     assert!(header.starts_with(" usernload"));
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn compact_overview_and_expanded_statistics() {
+    let (mut a, mut m) = fixture();
+    let t = Instant::now();
+    let mut c = Snapshot::new();
+    for i in 0..3 {
+        synthetic(&mut m, &a, i, t, &mut c)
+    }
+    for w in [64, 70, 71, 80, 102, 116, 150, 176, 190, 220] {
+        let mut state = State::default();
+        let mut s = Screen::new(w, 32);
+        state.draw(&mut s, &m, &a, "2026-01-05 12:00:00", "demo");
+        let screen = text(&s);
+        for label in ["DOWN AVG", "UP AVG", "TOTAL TCP", "CONN", "alice", "bob"] {
+            assert!(screen.contains(label), "{w}: {label}")
+        }
+        assert!(!screen.contains("MIN") && !screen.contains("SESSION"));
+        let line = screen
+            .lines()
+            .find(|l| l.trim_start().starts_with("alice "))
+            .unwrap();
+        for avg in m.active().rows[&1001].stats.avg {
+            assert!(line.contains(&speed(avg, false)))
+        }
+        state.key(Key::Char('t'), &mut m, &mut a);
+        let mut s = Screen::new(w, 32);
+        state.draw(&mut s, &m, &a, "2026-01-05 12:00:00", "demo");
+        let expanded = text(&s);
+        for label in ["AVG", "SESSION", "MIN", "MAX", "TOTAL"] {
+            assert!(expanded.contains(label))
         }
     }
 }

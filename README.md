@@ -57,6 +57,7 @@ curl -fsSL https://github.com/fluxmx/usernload/releases/latest/download/install.
 usernload                          # All non-loopback interfaces, updated every second
 usernload -i eth0 -t 0.5           # Find interface names with ip -br addr
 usernload -b --sort down           # Bits per second, busiest receivers first
+usernload -a 60                   # Average over the last minute
 usernload --scale log --history 90
 usernload --rx-max 30000000 --tx-max 5000000
 usernload --highlight              # Also available as usernload highlight
@@ -72,7 +73,7 @@ Group headers sum rates for all matching users, including rows outside the scree
 
 ## Reading the live display
 
-The top line of rates shows RX and TX history from 72 columns onward. **DOWN%** and **UP%** use separate download and upload totals for SYSTEM and USERS on the current interface. Filtering and scrolling leave these denominators unchanged. TOTAL TCP counts all sockets once and has no group percentage. A dash indicates an unavailable value. Shares appear from 88 columns when there is room alongside the statistics. Use **t** to free space.
+The top line of rates shows RX and TX history from 72 columns onward. **DOWN%** and **UP%** use separate download and upload totals for SYSTEM and USERS on the current interface. Filtering and scrolling leave these denominators unchanged. TOTAL TCP counts all sockets once and has no group percentage. A dash indicates an unavailable value. Shares appear from 102 columns. With statistics expanded at 176–189 columns, press **t** to restore the share columns.
 
 Details show smoothed TCP round-trip time in milliseconds and **RETX%**, the fraction of bytes sent on that connection that were retransmitted over its lifetime. This is not a packet loss measurement. Below 106 columns press **l** to switch between rates and these measurements. The sampler runs in the background and refreshes process names at most once every five seconds in details.
 
@@ -131,7 +132,9 @@ Automatic limits rise in 1, 2, 5 steps per decade and stay high until you press 
 
 ## Session statistics
 
-Every user row aggregates TCP sockets by UID. At 150 columns or more, each row includes download and upload statistics. Narrower terminals show them underneath each name if at least 15 rows fit. On smaller screens press **Enter** for details. The NIC and TCP summary needs 16 rows in wide mode or 20 in narrow mode.
+The overview groups TCP sockets by UID and shows one row per user. Press **t** to expand MIN, MAX, TOTAL and the session summary. At 176 columns or more, the extra user statistics fit on the same line. Narrower terminals display them below each user if at least 15 rows fit. Press **Enter** on a selected user for details.
+
+- **DOWN AVG** and **UP AVG** show average download and upload rates over a rolling window. Use `-a SECONDS` or `--average SECONDS` to set its length in positive whole seconds (default 300). Press **?** then **Tab** to check the current window. Each rate divides observed bytes by monitored time in that window. Idle time counts, paused time does not. During startup, only elapsed monitoring time counts. A sample crossing the window boundary contributes proportionally. Smoothing and graph length do not affect AVG.
 
 - **MIN** and **MAX** track the lowest and highest unsmoothed interval averages, including zero while the user is visible or retained. The first snapshot establishes a baseline. A 100 MB burst over 0.25 seconds followed by 0.75 seconds of silence averages 100 MB/s over the full second. A shorter, aligned sample measures 400 MB/s. Frequent sampling increases the cost of running `ss`.
 - **TOTAL** adds observed byte increments. It stays in decimal bytes when you press **b**. Switching interfaces, sorting, hiding statistics or temporarily losing a user row preserves totals. Paused time is excluded. Resuming establishes a new baseline.
