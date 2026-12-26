@@ -188,6 +188,7 @@ impl Row {
 }
 #[derive(Default)]
 pub struct View {
+    pub elapsed: Duration,
     pub rows: HashMap<RowId, Row>,
     pub total: Row,
     pub nic: Rate,
@@ -231,6 +232,7 @@ impl View {
             return;
         };
         let dt = (now - before).as_secs_f64().max(1e-9);
+        self.elapsed += now - before;
         let window = Duration::from_secs(a.average.into());
         let seconds = self.coverage.observe(before, now, window);
         let b = delta(nic, old_nic);
@@ -641,6 +643,7 @@ mod tests {
         v.prev = None;
         v.update(at(110), snap(500, 900), [0, 0], &a);
         v.update(at(120), snap(500, 1000), [0, 0], &a);
+        assert_eq!(v.elapsed, Duration::from_secs(20));
         assert_eq!(v.total.stats.avg, [5., 5.]);
         v.update(at(121), Snapshot::new(), [0, 0], &a);
         v.update(at(430), Snapshot::new(), [0, 0], &a);

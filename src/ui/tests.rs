@@ -334,6 +334,10 @@ fn escape_clears_group_marker() {
     state.key(Key::Down, &mut m, &mut a);
     state.key(Key::Esc, &mut m, &mut a);
     assert!(state.query.is_empty() && state.uid.is_none());
+    for _ in 0..3 {
+        assert!(state.key(Key::Esc, &mut m, &mut a));
+    }
+    assert!(!state.key(Key::Char('q'), &mut m, &mut a));
 }
 
 #[test]
@@ -374,10 +378,28 @@ fn shares_use_full_group_even_when_filtered() {
 }
 
 #[test]
+fn total_time_switches_to_days() {
+    for (seconds, expected) in [
+        (0, "00:00:00"),
+        (86399, "23:59:59"),
+        (86400, "1day00h"),
+        (12 * 86400 + 3 * 3600 + 59, "12day03h"),
+    ] {
+        assert_eq!(total_time(Duration::from_secs(seconds)), expected);
+    }
+}
+
+#[test]
 fn timestamp_and_version_stay_visible_at_top_right() {
     let (a, mut m) = fixture();
     let version = concat!("v", env!("CARGO_PKG_VERSION"));
-    for (w, name) in [(64, "eth0"), (64, "long-interface0"), (116, "eth0")] {
+    m.views[1].elapsed = Duration::from_secs(90061);
+    for (w, name) in [
+        (64, "eth0"),
+        (64, "long-interface0"),
+        (116, "eth0"),
+        (116, "long-interface0"),
+    ] {
         m.devices.names[1] = name.into();
         for (samples, paused, status) in [
             (0, false, "sampling"),
@@ -398,8 +420,13 @@ fn timestamp_and_version_stay_visible_at_top_right() {
                 let header = output.lines().next().unwrap();
                 assert_eq!(header.find(version), Some(w - version.len() - 2));
                 assert!(header.contains(&format!("2026-01-05 12:00:00  {status}  {version}")));
-                assert!(header.contains(name) && header.contains("2/3"));
-                if name == "eth0" {
+                assert!(header.contains("2/3"));
+                if w == 64 {
+                    assert!(header.contains("+1day01h  2026-01-05"));
+                    assert!(header.contains(if name == "eth0" { "eth0" } else { "long-" }));
+                } else {
+                    assert!(header.contains("TOTAL 1day01h  2026-01-05"));
+                    assert!(header.contains(name));
                     assert!(header.starts_with(" usernload"));
                 }
             }

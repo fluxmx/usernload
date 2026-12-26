@@ -33,7 +33,7 @@ const SHORTCUTS: [[&str; 4]; 9] = [
     ["h", "Highlight self", "m", "Cycle graph scale"],
     ["b", "Bytes / bits", "g", "Recalculate scale"],
     ["t", "Toggle stats", "[ / ]", "Interval x0.5 / x2"],
-    ["Space", "Pause / resume", "Esc", "Back / deselect / quit"],
+    ["Space", "Pause / resume", "Esc", "Back / clear"],
     ["/", "Filter name/UID", "a", "Active only"],
 ];
 use crate::{
@@ -198,7 +198,7 @@ fn help(s: &mut Screen, a: &Args, advanced: bool) {
     s.put(
         y + SHORTCUTS.len() + 1,
         x,
-        border(" Tab more    ? / Esc close    q quit "),
+        border(" Tab more    ? / Esc close    q or Ctrl+C quit "),
         3 | BOLD,
     );
 }
@@ -264,6 +264,16 @@ struct State {
     hits: Vec<(usize, usize, usize, RowId)>,
     advanced: bool,
 }
+fn total_time(elapsed: Duration) -> String {
+    let seconds = elapsed.as_secs();
+    let hours = seconds / 3600;
+    if hours >= 24 {
+        format!("{}day{:02}h", hours / 24, hours % 24)
+    } else {
+        format!("{hours:02}:{:02}:{:02}", seconds / 60 % 60, seconds % 60)
+    }
+}
+
 impl State {
     fn key(&mut self, k: Key, m: &mut Monitor, a: &mut Args) -> bool {
         use Key::*;
@@ -318,8 +328,8 @@ impl State {
                     self.uid = None;
                     self.active = false;
                     self.offset = [0; 2]
-                } else if self.uid.take().is_none() {
-                    return false;
+                } else {
+                    self.uid = None;
                 }
             }
             Char('/' | 'a') if !self.detail => {
@@ -491,8 +501,14 @@ impl State {
         let version_x = w.saturating_sub(version.len() + 2);
         let status_x = version_x.saturating_sub(state.len() + 2);
         let clock_x = status_x.saturating_sub(time.len() + 2);
-        // Compact the interface label first, keeping the local timestamp intact.
-        let available = clock_x.saturating_sub(3);
+        let duration = total_time(m.active().elapsed);
+        let elapsed = if clock_x >= duration.len() + 30 {
+            format!("TOTAL {duration}")
+        } else {
+            format!("+{duration}")
+        };
+        let elapsed_x = clock_x.saturating_sub(elapsed.len() + 2);
+        let available = elapsed_x.saturating_sub(3);
         let interface = &m.devices.names[m.index];
         let position = format!("{}/{}", m.index + 1, m.views.len());
         let mut title = format!("usernload  < {interface} >  {position}");
@@ -500,6 +516,10 @@ impl State {
             title = format!("usernload <{interface}> {position}");
             if title.chars().count() > available {
                 title = format!("<{interface}> {position}");
+                if title.chars().count() > available {
+                    let limit = available.saturating_sub(position.len() + 2);
+                    title = format!("{interface:.limit$}~ {position}");
+                }
             }
         } else if w >= 86 {
             let with_host = format!("{title}   {host:.16}");
@@ -513,6 +533,7 @@ impl State {
             title.chars().take(available).collect::<String>(),
             1 | BOLD,
         );
+        s.put(0, elapsed_x, elapsed, 2 | BOLD);
         s.put(0, clock_x, time, 3 | BOLD);
         s.put(0, status_x, state, 3 | BOLD);
         s.put(0, version_x, version, 1 | BOLD);

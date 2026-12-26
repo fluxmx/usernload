@@ -111,8 +111,8 @@ This is an endpoint-based estimate. It cannot distinguish an unrelated root conn
 | m / g | Cycle graph scales or recalculate limits from retained history |
 | [ / ] | Halve or double the sampling interval (0.25–60 seconds) |
 | Space | Pause or resume sampling |
-| Esc | Leave details and deselect, clear filters and selection, or quit an unselected overview |
-| q | Quit immediately |
+| Esc | Return from details or clear filters and selection. Repeated presses keep the overview open. |
+| q or Ctrl+C | Quit. While typing a filter, q enters text and Ctrl+C quits. |
 
 **SYSTEM** stays above **USERS**. Each group sorts independently, initially by name. Root, nobody and UIDs below `UID_MIN` in `/etc/login.defs` go into SYSTEM. The fallback is 1000. Override it with `--uid-min`. Disconnected rows stay visible for 15 seconds by default. Use `--hold 0` to remove them immediately.
 
@@ -137,7 +137,7 @@ The overview groups TCP sockets by UID and shows one row per user. Press **t** t
 - **DOWN AVG** and **UP AVG** show average download and upload rates over a rolling window. Use `-a SECONDS` or `--average SECONDS` to set its length in positive whole seconds (default 300). Press **?** then **Tab** to check the current window. Each rate divides observed bytes by monitored time in that window. Idle time counts, paused time does not. During startup, only elapsed monitoring time counts. A sample crossing the window boundary contributes proportionally. Smoothing and graph length do not affect AVG.
 
 - **MIN** and **MAX** track the lowest and highest unsmoothed interval averages, including zero while the user is visible or retained. The first snapshot establishes a baseline. A 100 MB burst over 0.25 seconds followed by 0.75 seconds of silence averages 100 MB/s over the full second. A shorter, aligned sample measures 400 MB/s. Frequent sampling increases the cost of running `ss`.
-- **TOTAL** adds observed byte increments. It stays in decimal bytes when you press **b**. Switching interfaces, sorting, hiding statistics or temporarily losing a user row preserves totals. Paused time is excluded. Resuming establishes a new baseline.
+- **TOTAL** adds observed byte increments. The timer to the left of the local date shows the monitored time since the first sample (TOTAL HH:MM:SS, or +HH:MM:SS on narrow screens). After 24 hours it shows days and whole hours, for example `2day03h`. It stays in decimal bytes when you press **b**. Switching interfaces, sorting, hiding statistics or temporarily losing a user row preserves totals. Paused time is excluded. Resuming establishes a new baseline.
 
 ## What the numbers cover
 
